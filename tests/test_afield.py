@@ -1429,6 +1429,20 @@ class RetireNotes(unittest.TestCase):
         with open(os.path.join(d, "memory", "MEMORY.md")) as fh:
             self.assertEqual(fh.read(), "- [Old](old.md) — old\n" + rc.MEMORY_POINTER + "\n")
 
+    def test_an_untitled_chat_is_named_after_its_note_and_replaces_an_earlier_one(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "u.jsonl")
+        open(path, "w").close()
+        first = rc.remember("abcd1234-0000", path, None, answer=self.NOTE)  # name: whatever
+        second = rc.remember("abcd1234-0000", path, None, answer=self.NOTE.replace("whatever", "backup-job"))
+        self.assertTrue(first.endswith("-whatever-abcd1234.md"))
+        self.assertTrue(second.endswith("-backup-job-abcd1234.md"))
+        self.assertFalse(os.path.exists(first))
+        with open(os.path.join(d, "memory", "retired", "INDEX.md")) as fh:
+            lines = fh.read()[len(rc.MEMORY_INDEX_HEAD):].splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("- [Backup job]("))
+
     def test_remember_with_nothing_to_keep_writes_nothing(self):
         d = tempfile.mkdtemp()
         path = os.path.join(d, "u.jsonl")

@@ -734,6 +734,12 @@ def parse_memory_note(text, stem):
     return scrub_secrets(f"---\n{head}\n---\n\n" + "\n".join(lines) + "\n"), scrub_secrets(desc.group(1).strip())
 
 
+def note_title(answer):
+    """A title from the name the summariser gave its note, for a chat that never had one."""
+    m = re.search(r"^name:\s*([a-z0-9][a-z0-9-]*)\s*$", answer or "", re.M)
+    return m.group(1).replace("-", " ").capitalize()[:40] if m else None
+
+
 def with_index_line(index_text, line, filename):
     """retired/INDEX.md with this chat at the top of the list (once, if it is noted again)."""
     rest = index_text[len(MEMORY_INDEX_HEAD):] if index_text.startswith(MEMORY_INDEX_HEAD) else index_text
@@ -2575,14 +2581,15 @@ def remember(uuid, path, title, answer=None, claude="claude"):
     summariser writes one. Returns the note's path, or "" when the chat held nothing to keep."""
     folder = os.path.join(os.path.dirname(path), "memory")
     date = time.strftime("%Y-%m-%d")
-    stem = f"{date}-{memory_slug(title)}-{uuid[:8]}"
     if answer is None:
         condensed = condense_transcript(read_records(path))
         if not condensed:
             return ""
         index = read_text(os.path.join(folder, "MEMORY.md"))
         last = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))
-        answer = summarise(memory_prompt(title, uuid, date, index, last) + "\n" + condensed, claude)
+        answer = summarise(memory_prompt(title or "untitled", uuid, date, index, last) + "\n" + condensed, claude)
+    title = title or note_title(answer) or uuid[:8]
+    stem = f"{date}-{memory_slug(title)}-{uuid[:8]}"
     parsed = parse_memory_note(answer, stem)
     if parsed is None:
         raise RuntimeError("the summary was not a note (no front matter with name and description)")
@@ -2595,8 +2602,13 @@ def remember(uuid, path, title, answer=None, claude="claude"):
         fcntl.flock(lock, fcntl.LOCK_EX)
         write_atomic(os.path.join(retired, f"{stem}.md"), note)
         index_path = os.path.join(retired, "INDEX.md")
+        index = read_text(index_path)
+        for old in glob.glob(os.path.join(retired, f"*-{uuid[:8]}.md")):  # an earlier note on this chat
+            if os.path.basename(old) != f"{stem}.md":
+                os.unlink(old)
+                index = with_index_line(index, "", os.path.basename(old)).replace(MEMORY_INDEX_HEAD + "\n", MEMORY_INDEX_HEAD, 1)
         line = f"- [{title}]({stem}.md) — {desc} · retired {date}"
-        write_atomic(index_path, with_index_line(read_text(index_path), line, f"{stem}.md"))
+        write_atomic(index_path, with_index_line(index, line, f"{stem}.md"))
         memory_md = os.path.join(folder, "MEMORY.md")
         current = read_text(memory_md)
         if with_pointer(current) != current:
@@ -2666,13 +2678,14 @@ def cmd_remember(key, title=None, note_file=None):
         sys.exit(f"afield: '{key}' matched {len(uuids)} transcripts" + (": use more of its id." if uuids else "."))
     uuid, path = uuids.pop(), paths[0]
     entry = load().get(uuid, {})
-    title = title or entry.get("title") or entry.get("name") or transcript_title(path) or uuid[:8]
+    title = title or entry.get("title") or entry.get("name") or transcript_title(path)  # None: from the note
     try:
         answer = None if note_file is None else read_text(note_file) or None
         note = remember(uuid, path, title, answer, shutil.which("claude") or "claude")
     except (OSError, RuntimeError, subprocess.SubprocessError) as err:
-        remember_status(uuid, status="failed", title=title, error=str(err)[:300])
-        sys.exit(f"afield: no note on {title}: {err}")
+        remember_status(uuid, status="failed", title=title or uuid[:8], error=str(err)[:300])
+        sys.exit(f"afield: no note on {title or uuid[:8]}: {err}")
+    title = title or uuid[:8]
     remember_status(uuid, status="saved" if note else "nothing", title=title, note=note)
     print(f"Note on {title}: {note}" if note else f"{title} held nothing worth keeping; no note written.")
 
