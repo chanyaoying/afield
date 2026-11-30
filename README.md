@@ -217,7 +217,9 @@ afield adopt <id>            hand over a session running in a plain terminal; on
                                 is stopped there and resumed in a window
 afield adopt --revive <id>   same; if it is not running anywhere, revive + reopen it
 afield forget <name|id>      stop tracking (transcript and phone entry stay)
-afield retire [name|id]      forget + close the window 5 s later (+ archive in the app, with retire_archives)
+afield retire [name|id]      forget + close the window 5 s later (+ archive in the app, with retire_archives;
+                                + a memory note on the chat, with retire_saves_memory; --note FILE gives it)
+afield remember <id>         (re)write the memory note on a retired chat, e.g. after a failure
                                 (no argument: the session you run it from)
 afield supervise             the supervisor loop (`keep` is an old alias)
 /afield-retire [name|id]        slash command for the same, from inside any session
@@ -256,11 +258,37 @@ shown by `afield status`.
 | `archive_sync` | `false` | archiving a chat in the app retires it here |
 | `phone_titles` | `false` | name windows after the chat's title in the app |
 | `retire_archives` | `false` | `afield retire` also archives the chat in the app (see the warning below) |
+| `retire_saves_memory` | `true` | retiring a chat writes a short note on it into Claude Code's memory (see "Notes on retired chats") |
 | `alerts_url` | `""` | webhook told when a contract fails or passes again; empty: off (see "Alerts") |
 | `alerts_format` | `"json"` | `json`, `ntfy`, `slack` or `discord` |
 | `alerts_secret_file` | `"~/.config/afield/alerts-secret"` | `json`: HMAC key requests are signed with; `ntfy`: access token. Optional |
 | `glasses_only_afield` | `true` | the glasses list only the sessions afield keeps open, under their phone titles (see below) |
 | `auto_trust_dirs` | `[]` | folders whose "trust this folder?" prompt is answered yes, e.g. `["~"]` (Claude Code never saves trust for the home folder, so it asks there on every launch) |
+
+### Notes on retired chats
+
+With `retire_saves_memory` on (the default), retiring a chat (`afield retire`, `/afield-retire`, or
+archiving it in the app with `archive_sync`) leaves a short note on it in Claude Code's own memory
+for that folder, `~/.claude/projects/<folder>/memory/`. Every chat started in the folder loads that
+folder's `MEMORY.md`, so new chats can find the notes without any change to Claude Code:
+
+- `memory/retired/<date>-<title>-<id>.md`: the note. It covers decisions, where things live, what
+  did not work, open items and your corrections. It is at most about 40 lines, with secrets
+  removed.
+- `memory/retired/INDEX.md`: one line per note, newest first.
+- `MEMORY.md` gets one line pointing at the index, so chats open a note only when its topic comes up.
+
+How the note is written:
+- **`/afield-retire` with no argument:** the chat writes its own note before it retires, since it
+  still has the whole conversation in context.
+- **Otherwise:** afield writes the note in the background, as a transient systemd unit
+  (`journalctl --user -u 'afield-remember-*'`). It condenses the transcript to your messages, Claude
+  Code's last context summary and the conversation since it, leaving out tool calls and their
+  output. Then it runs `claude -p --model sonnet --no-session-persistence` with no tools, MCP
+  servers or hooks. That is one Sonnet run on your login, and it is not saved as a chat.
+- A chat with nothing worth keeping gets no note.
+- `afield status` shows the last note on its `notes` line, or the error with
+  `afield remember <id>` to retry.
 
 > **At your own risk: `archive_sync`, `phone_titles` and `retire_archives`.** These three call
 > Anthropic's undocumented sessions API (`api.anthropic.com/v1/sessions`, a beta) **with your own

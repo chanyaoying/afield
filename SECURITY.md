@@ -14,6 +14,13 @@ undocumented sessions API. All three are off by default; then afield never opens
 never logs or prints the token. Using it from a tool other than Claude Code may not be allowed by
 the terms for your account: at your own risk (see the README).
 
+**Notes on retired chats.** With `retire_saves_memory` on (the default), retiring a chat sends a
+condensed copy of it (your messages and Claude's replies, without tool calls or their output) to
+Claude through `claude -p` on your login, the same as typing it into Claude Code. The note it writes
+stays on your machine, in Claude Code's memory folder. afield removes token-like strings from it,
+and the prompt tells the run never to copy a secret. Turn it off with
+`afield config set retire_saves_memory false`.
+
 To warn you before your login ends, `afield status`, `afield doctor` and the supervisor (every
 6 h) run `claude auth status --json` and keep only `loggedIn` and `loginExpiresAt`. That output
 also holds your email; afield never prints, logs or stores it.

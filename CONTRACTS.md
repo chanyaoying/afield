@@ -109,6 +109,7 @@ The unit tests enforce all of these except the fake.
 |---|---|---|
 | CLI-1 | static | `claude` takes `--resume`, `--session-id`, `--remote-control` |
 | CLI-2 | static | `claude remote-control` takes `--no-create-session-in-dir` |
+| CLI-3 | static | `claude -p` takes the retire-note summariser's flags (pauses nothing) |
 | BIN-1 | static | the binary still uses the field and record names afield reads |
 | SCREEN-1 | static | the TUI still shows the text afield matches on screen |
 | SCREEN-2 | static | the auto mode setup pop-up's text and option order (afield answers "Don't show again") |
@@ -121,6 +122,8 @@ The unit tests enforce all of these except the fake.
 | TRANS-2 | live | the last `bridge-session` line picks the phone link |
 | TRANS-3 | live | transcripts record their entrypoint; glasses chats are `sdk-ts` |
 | TRANS-4 | live | transcripts are compact JSON |
+| TRANS-5 | live | how a context summary is marked in a transcript (pauses nothing) |
+| MEM-1 | live | where Claude Code keeps and loads auto-memory (pauses nothing) |
 | CRED-1 | live | where the OAuth token is |
 | AUTH-1 | live | when the Claude login ends (warns 3 days ahead; pauses nothing) |
 | API-1 | live | the shape of `GET /v1/sessions` |
@@ -151,6 +154,18 @@ The unit tests enforce all of these except the fake.
 session is reattached on restart, and that reattach rewrote a converted session's transcript.
 **If it breaks:** the server unit fails to start; phone-started chats stop working.
 **Check:** `check_server_flags`.
+
+### CLI-3
+
+**Assumption:** `claude --help` lists `--print`, `--model`, `--no-session-persistence`, `--tools`,
+`--strict-mcp-config`, `--settings` and `--system-prompt`. With `retire_saves_memory` on,
+retiring a chat runs `claude -p --model sonnet --no-session-persistence --tools "" --strict-mcp-config
+--settings '{"disableAllHooks": true}' --system-prompt ...` on a condensed copy of the chat. That is
+one headless run on your login, with no tools, MCP servers or hooks, and it is not saved as a chat.
+(`--bare` would skip more, but it does not read the OAuth login.)
+**If it breaks:** retired chats get no note, and `afield status` shows the error on its `notes` line.
+**Not critical:** nothing is paused. Skipped when `retire_saves_memory` is off.
+**Check:** `check_summary_flags`.
 
 ## Inside the claude binary
 
@@ -296,6 +311,33 @@ with no spaces. `has_conversation()` and `first_prompt()` use that substring as 
 **If it breaks:** every transcript looks empty, sessions are marked `closed`, and `list --all`
 shows no first prompts.
 **Check:** `check_compact_json`.
+
+### TRANS-5
+
+**Assumption:** when a chat runs out of context, Claude Code writes its summary of the chat so far as
+a `user` line with `"isCompactSummary":true` and the summary as text content ("This session is being
+continued from a previous conversation..."). `condense_transcript()` builds a retire note's input
+from your messages, the last such summary and the conversation since it.
+**Fails when:** a running chat's summary is no longer a user line with text, or the summary text
+appears without the flag.
+**If it breaks:** a long chat's note is written from its newest messages only, so it misses the
+early part.
+**Not critical:** nothing is paused. Skipped when no running chat has run out of context, or when
+`retire_saves_memory` is off.
+**Check:** `check_compact_summary`.
+
+### MEM-1
+
+**Assumption:** Claude Code keeps a folder's auto-memory in `~/.claude/projects/<encoded folder>/memory/`
+(the transcript folder, see TRANS-1) and loads its `MEMORY.md` into every chat started there.
+Retire notes go in `memory/retired/<date>-<title>-<id>.md`, are listed in `memory/retired/INDEX.md`,
+and `MEMORY.md` gets one line pointing there, so new chats find them without loading every note.
+**Fails when:** `MEMORY.md` no longer appears in the binary, `CLAUDE_CODE_DISABLE_AUTO_MEMORY` is set,
+or `~/.claude/settings.json` sets `autoMemoryDirectory` or `autoMemoryEnabled: false`.
+**If it breaks:** notes are written where no chat reads them.
+**Not critical:** nothing is paused. Skipped when the served folder has no memory folder yet, or when
+`retire_saves_memory` is off.
+**Check:** `check_auto_memory`.
 
 ## Credentials and the sessions API (beta)
 

@@ -17,9 +17,13 @@
   afield reopen <name|id>     bring back a closed, failed or dormant session
   afield reopen --revive <id> same, also for a forgotten or never-tracked session (by id)
   afield forget <name|id>     stop tracking a session (its transcript stays)
-  afield retire [name|id]     close its window and stop tracking it (with retire_archives on,
-                                 also archive it in the app)
+  afield retire [name|id] [--note FILE]
+                              close its window and stop tracking it (with retire_archives on,
+                                 also archive it in the app; with retire_saves_memory on, a short
+                                 note on it goes into Claude Code's memory: FILE if given, else
+                                 one written in the background)
                                  (no argument: the session you run it from)
+  afield remember <id>        (re)write the memory note on a chat, e.g. after a failure
   afield adopt <id>           bring in a session running in another terminal; once it is
                                  idle it is stopped there and resumed in its own window
   afield adopt --revive <id>  same; if it is not running anywhere, revive it as above
@@ -62,6 +66,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -88,6 +93,7 @@ CONFIG_DEFAULTS = {
     # Off by default: these call Anthropic's undocumented sessions API (beta), which can change.
     "archive_sync": False,         # archiving a chat in the app retires it here
     "retire_archives": False,      # `afield retire` also archives the chat in the app
+    "retire_saves_memory": True,   # retiring a chat writes a short note on it into Claude Code's memory
     "phone_titles": False,         # name windows after the chat's title in the app
     # Folders whose "trust this folder?" prompt is answered yes. Claude Code never saves trust
     # for the home folder, so a session there asks on every launch.
@@ -121,6 +127,8 @@ CONFIG_HELP = {
     "phone_titles": ("name windows after the chat's title in the app (unofficial API)", "supervisor"),
     "retire_archives": ("`afield retire` also archives the chat in the app (unofficial API, your "
                         "Claude login; at your own risk)", "supervisor"),
+    "retire_saves_memory": ("retiring a chat writes a short note on it into Claude Code's memory for its "
+                            "folder (one Sonnet run on your login)", "supervisor"),
     "auto_trust_dirs": ("folders whose \"trust this folder?\" prompt is answered yes, e.g. ~",
                         "supervisor"),
     "glasses_only_afield": ("the glasses list only afield's sessions, under their phone titles",
@@ -307,6 +315,8 @@ DEFER_ABOVE_BYTES = int(CONFIG["defer_above_gb"] * 1024**3)  # do not reopen mor
 ARCHIVE_SYNC = CONFIG["archive_sync"]
 PHONE_TITLES = CONFIG["phone_titles"]
 RETIRE_ARCHIVES = CONFIG["retire_archives"]
+RETIRE_SAVES_MEMORY = CONFIG["retire_saves_memory"]
+MEMORY_MODEL = "sonnet"
 PROXY_MAX_BODY = 1 << 20    # bytes in one request from the glasses (they send prompts, not files)
 PROXY_MAX_REQUESTS = 64     # at once; the glasses keep a few long requests open
 GLASSES_ONLY_AFIELD = CONFIG["glasses_only_afield"]
@@ -570,6 +580,172 @@ def select_reopen(candidates, live_count, limit, now, max_age):
     fresh = [c for c in candidates if now - c["mtime"] <= max_age]
     fresh.sort(key=lambda c: c["mtime"], reverse=True)
     return fresh[: max(0, limit - live_count)]
+
+
+# --- what a retired chat leaves in Claude Code's memory (pure) ---------------------------------
+
+MEMORY_BUDGET_CHARS = 450_000   # about 110k tokens of conversation go to the summary
+MEMORY_MESSAGE_CHARS = 4_000    # a longer message keeps its start and end
+MEMORY_NOTE_LINES = 60          # a longer note is cut
+MEMORY_POINTER = ("- [Retired chats](retired/INDEX.md) — one short note per chat retired from afield "
+                  "(decisions, where things live, open items); open the relevant one when its topic comes up")
+MEMORY_INDEX_HEAD = ("# Retired chats\n\nOne note per chat retired from afield, newest first. "
+                     "Open the one whose topic comes up.\n\n")
+SECRET_PATTERNS = [
+    r"sk-ant-[A-Za-z0-9_-]{8,}", r"sk-[A-Za-z0-9]{20,}", r"gh[pousr]_[A-Za-z0-9]{20,}",
+    r"github_pat_[A-Za-z0-9_]{20,}", r"AKIA[0-9A-Z]{16}", r"xox[abprs]-[A-Za-z0-9-]{10,}",
+    r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
+    r"(?i)(bearer\s+)[A-Za-z0-9._~+/-]{20,}=*",
+]
+
+
+def message_text(record):
+    """What one transcript line says in the conversation, or None for tool calls, tool output,
+    system reminders, command echoes and other bookkeeping."""
+    if record.get("type") not in ("user", "assistant") or record.get("isSidechain") or record.get("isMeta"):
+        return None
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    if not isinstance(content, str):
+        return None
+    text = content.strip()
+    if not text or (record["type"] == "user" and text.startswith("<") and not text.startswith("<pasted")):
+        return None
+    if len(text) > MEMORY_MESSAGE_CHARS:
+        half = MEMORY_MESSAGE_CHARS // 2
+        text = text[:half] + "\n[…]\n" + text[-half:]
+    return text
+
+
+def condense_transcript(records, budget=MEMORY_BUDGET_CHARS):
+    """The part of a chat worth summarising: everything you wrote, the last summary Claude Code
+    made when the chat ran out of context, and the conversation since. Tool calls and their output
+    are left out. Over budget, the oldest of your earlier messages go first, then the oldest part
+    of the conversation since the summary."""
+    earlier, summary, since = [], None, []
+    for r in records:
+        if r.get("isCompactSummary") and r.get("type") == "user":  # contract: TRANS-5
+            content = (r.get("message") or {}).get("content")
+            if isinstance(content, str) and content.strip():
+                earlier += [text for who, text in since if who == "You"]
+                summary, since = content.strip(), []
+            continue
+        text = message_text(r)
+        if text:
+            since.append(("You" if r["type"] == "user" else "Claude", text))
+    room = budget - len(summary or "")
+    tail = []
+    for who, text in reversed(since):
+        part = f"**{who}:** {text}"
+        if len(part) + 2 > room:
+            break
+        tail.append(part)
+        room -= len(part) + 2
+    head = []
+    if len(tail) == len(since):
+        for text in reversed(earlier):
+            part = f"- {text}"
+            if len(part) + 1 > room:
+                break
+            head.append(part)
+            room -= len(part) + 1
+    sections = []
+    if head:
+        cut = " (the oldest are left out)" if len(head) < len(earlier) else ""
+        sections.append(f"## What you wrote earlier in the chat{cut}\n\n" + "\n".join(reversed(head)))
+    if summary:
+        sections.append("## Claude Code's summary of the chat up to that point\n\n" + summary)
+    if tail:
+        cut = " (the oldest part is left out)" if len(tail) < len(since) else ""
+        heading = "The conversation since" if summary else "The conversation"
+        sections.append(f"## {heading}{cut}\n\n" + "\n\n".join(reversed(tail)))
+    return "\n\n".join(sections)
+
+
+def memory_prompt(title, uuid, date, index_text, last_active=None):
+    """What the summarising run is asked; the condensed chat follows it on stdin."""
+    active = f"last active on {last_active}, " if last_active else ""
+    return f"""Below is a condensed copy of the Claude Code chat "{title}" (session {uuid}), {active}retired on {date}.
+Tool calls and their output were removed. Write ONE memory note that a future Claude Code session
+can read when this topic comes up again.
+
+Keep only what will still matter later:
+- what the work was and how it ended
+- decisions and the reasons for them
+- where things live: paths, repos, branches, URLs, services, how to run or deploy
+- what was tried and did not work
+- open items left unfinished
+- preferences or corrections the user gave about how to work
+
+Leave out the back-and-forth, step-by-step narration, tool output, and anything the code or git
+history already records. Never copy a secret (token, password, key, connection string, private
+email address). Write dates as absolute dates. Do not repeat what the existing notes below already
+say; link a related note as [[its-name]].
+
+Answer with the note only, in exactly this form, nothing before or after:
+---
+name: <short-kebab-case-slug>
+description: <one line: what this chat was about and what it left, used to judge relevance>
+metadata:
+  type: project
+---
+<at most 40 lines: short bullets under a few **bold labels**>
+
+If nothing in the chat is worth keeping, answer with the single word NOTHING.
+
+Existing notes (MEMORY.md):
+{index_text.strip() or "(none)"}
+
+# The chat
+"""
+
+
+def scrub_secrets(text):
+    for pattern in SECRET_PATTERNS:
+        text = re.sub(pattern, lambda m: (m.group(1) if m.groups() else "") + "[secret removed]", text, flags=re.S)
+    return text
+
+
+def memory_slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:50].strip("-") or "chat"
+
+
+def parse_memory_note(text, stem):
+    """(note, description) from what the summariser answered, with its name set to the file's
+    stem; ("", "") for NOTHING; None when the answer is not a note."""
+    text = (text or "").strip()
+    if text.rstrip(".").upper() == "NOTHING":
+        return "", ""
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-z]*\n|\n```$", "", text).strip()
+    m = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
+    if not m:
+        return None
+    head, body = m.group(1), m.group(2).strip()
+    desc = re.search(r"^description:\s*(.+)$", head, re.M)
+    if not desc or not body or not re.search(r"^name:", head, re.M):
+        return None
+    head = re.sub(r"^name:.*$", f"name: {stem}", head, count=1, flags=re.M)
+    lines = body.splitlines()
+    if len(lines) > MEMORY_NOTE_LINES:
+        lines = lines[:MEMORY_NOTE_LINES] + ["- [note cut to its first lines]"]
+    return scrub_secrets(f"---\n{head}\n---\n\n" + "\n".join(lines) + "\n"), scrub_secrets(desc.group(1).strip())
+
+
+def with_index_line(index_text, line, filename):
+    """retired/INDEX.md with this chat at the top of the list (once, if it is noted again)."""
+    rest = index_text[len(MEMORY_INDEX_HEAD):] if index_text.startswith(MEMORY_INDEX_HEAD) else index_text
+    rest = "".join(l for l in rest.splitlines(True) if f"]({filename})" not in l)
+    return MEMORY_INDEX_HEAD + line + "\n" + rest.lstrip("\n")
+
+
+def with_pointer(memory_md):
+    """MEMORY.md with the one line that points at retired/INDEX.md (added once)."""
+    if "](retired/INDEX.md)" in memory_md:
+        return memory_md
+    return memory_md + ("" if not memory_md or memory_md.endswith("\n") else "\n") + MEMORY_POINTER + "\n"
 
 
 # --- system state --------------------------------------------------------------------------
@@ -1754,6 +1930,7 @@ def tick(state):
             entry = registry[uuid]
             log(f"{window_name(entry)} ({uuid[:8]}) was archived in the app; retiring it")
             registry[uuid] = dict(uuid=uuid, state="forgotten", cwd=entry.get("cwd"))
+            start_remember(uuid, transcript_path(entry.get("cwd") or SERVED_DIR, uuid), window_name(entry))
             for window_id, u, _d, _p, _n in panes:
                 if u == uuid:
                     close_window(window_id, "archived in the app")
@@ -2040,6 +2217,7 @@ def status_report(now=None):
         "memory": {"used_bytes": slice_memory(), "max_bytes": MEMORY_MAX_BYTES, "defer_above_bytes": DEFER_ABOVE_BYTES},
         "sessions": {"running": len(hosted), "kept_open": sum(1 for e in registry.values() if e["state"] == "open"),
                      "max_open": MAX_OPEN},
+        "notes": {"on": RETIRE_SAVES_MEMORY, "last": last_remember(), "summary": remember_words(last_remember())},
         "login": {"state": login_state, "ends_at": login_ends, "summary": login_words(login_state, login_ends, now)},
         "contracts": {"line": contracts_line(saved, now), "blocking": (saved or {}).get("blocking", []),
                       "ran_at": (saved or {}).get("ran_at")},
@@ -2078,6 +2256,7 @@ def cmd_status(as_json=False):
     api = [name for name, on in (("archive sync", ARCHIVE_SYNC), ("phone titles", PHONE_TITLES)) if on]
     print(f"phone API   {', '.join(api) + ' on' if api else 'off'} (config: archive_sync, phone_titles)")
     print(f"login       {'' if r['login']['state'] == 'ok' else 'WARNING: '}{r['login']['summary']}")
+    print(f"notes       {r['notes']['summary']}")
     print(f"contracts   {r['contracts']['line']}")
     for problem in r["config"]["problems"]:
         print(f"config      {problem} ({CONFIG_PATH})")
@@ -2328,7 +2507,177 @@ def cmd_adopt(key, revive_forgotten=False):
           "there but not sent is lost, so send or clear it first.")
 
 
-def cmd_retire(key=None):
+# --- notes on retired chats ------------------------------------------------------------------
+
+REMEMBER_DIR = f"{STATE_DIR}/remember"  # one status file per note, and the summariser's folder
+
+
+def memory_dir(cwd):
+    """Claude Code's auto-memory folder for chats started in cwd; every chat there loads its
+    MEMORY.md."""
+    return os.path.join(os.path.dirname(transcript_path(cwd, "x")), "memory")  # contract: MEM-1
+
+
+def transcript_title(path):
+    """The chat's last title (from the app or /rename), if it has one."""
+    title = None
+    try:
+        with open(path, errors="replace") as fh:
+            for line in fh:
+                if '"custom-title"' in line:
+                    try:
+                        title = json.loads(line).get("customTitle") or title
+                    except ValueError:
+                        pass
+    except OSError:
+        pass
+    return title
+
+
+def read_records(path):
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
+
+
+def summarise(prompt, claude="claude"):
+    """One headless run with no tools, MCP servers or hooks, which is not saved as a chat."""
+    os.makedirs(REMEMBER_DIR, exist_ok=True)
+    cmd = [claude, "-p", "--model", MEMORY_MODEL, "--no-session-persistence", "--tools", "",  # contract: CLI-3
+           "--strict-mcp-config", "--settings", '{"disableAllHooks": true}',
+           "--system-prompt", "You write concise, factual memory notes about finished Claude Code chats."]
+    out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=900, cwd=REMEMBER_DIR)
+    if out.returncode != 0:
+        raise RuntimeError(f"claude -p exited {out.returncode}: {(out.stderr or out.stdout).strip()[-300:]}")
+    return out.stdout
+
+
+def write_atomic(path, text):
+    tmp = f"{path}.tmp-{os.getpid()}"
+    with open(tmp, "w") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def read_text(path):
+    try:
+        with open(path) as fh:
+            return fh.read()
+    except OSError:
+        return ""
+
+
+def remember(uuid, path, title, answer=None, claude="claude"):
+    """Write the note on one retired chat. answer: a note the chat wrote itself; otherwise the
+    summariser writes one. Returns the note's path, or "" when the chat held nothing to keep."""
+    folder = os.path.join(os.path.dirname(path), "memory")
+    date = time.strftime("%Y-%m-%d")
+    stem = f"{date}-{memory_slug(title)}-{uuid[:8]}"
+    if answer is None:
+        condensed = condense_transcript(read_records(path))
+        if not condensed:
+            return ""
+        index = read_text(os.path.join(folder, "MEMORY.md"))
+        last = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))
+        answer = summarise(memory_prompt(title, uuid, date, index, last) + "\n" + condensed, claude)
+    parsed = parse_memory_note(answer, stem)
+    if parsed is None:
+        raise RuntimeError("the summary was not a note (no front matter with name and description)")
+    note, desc = parsed
+    if not note:
+        return ""
+    retired = os.path.join(folder, "retired")
+    os.makedirs(retired, exist_ok=True)
+    with open(os.path.join(retired, ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        write_atomic(os.path.join(retired, f"{stem}.md"), note)
+        index_path = os.path.join(retired, "INDEX.md")
+        line = f"- [{title}]({stem}.md) — {desc} · retired {date}"
+        write_atomic(index_path, with_index_line(read_text(index_path), line, f"{stem}.md"))
+        memory_md = os.path.join(folder, "MEMORY.md")
+        current = read_text(memory_md)
+        if with_pointer(current) != current:
+            with open(memory_md, "w") as fh:  # in place: MEMORY.md may be a link
+                fh.write(with_pointer(current))
+    return os.path.join(retired, f"{stem}.md")
+
+
+def remember_status(uuid, **fields):
+    os.makedirs(REMEMBER_DIR, exist_ok=True)
+    write_atomic(f"{REMEMBER_DIR}/{uuid}.json", json.dumps(dict(fields, uuid=uuid, at=time.time())))
+
+
+def last_remember():
+    """The newest note status, for `afield status`."""
+    newest = None
+    for path in glob.glob(f"{REMEMBER_DIR}/*.json"):
+        try:
+            with open(path) as fh:
+                data = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if newest is None or data.get("at", 0) > newest.get("at", 0):
+            newest = data
+    return newest
+
+
+def remember_words(status):
+    if not RETIRE_SAVES_MEMORY:
+        return "off (config: retire_saves_memory)"
+    if not status:
+        return "on; no chat retired since"
+    title, when = status.get("title") or status["uuid"][:8], time.strftime("%d %b %H:%M", time.localtime(status["at"]))
+    return {"saved": f"on; last note: {title} ({when}), {status.get('note')}",
+            "nothing": f"on; {title} held nothing worth keeping ({when})",
+            "writing": f"on; writing the note on {title} (started {when})",
+            }.get(status.get("status"),
+                  f"WARNING: the note on {title} failed ({when}): {status.get('error')}; "
+                  f"retry: afield remember {status['uuid'][:8]}")
+
+
+def start_remember(uuid, path, title):
+    """Write the note in the background so retiring returns at once. A transient systemd unit,
+    so a supervisor restart does not cut it off; its output goes to the journal."""
+    if not RETIRE_SAVES_MEMORY or not path or not os.path.exists(path):
+        return False
+    remember_status(uuid, status="writing", title=title)
+    env = [f"--setenv=PATH={os.environ.get('PATH', '')}"] + (
+        [f"--setenv=AFIELD_CONFIG={os.environ['AFIELD_CONFIG']}"] if os.environ.get("AFIELD_CONFIG") else [])
+    cmd = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=afield-remember-{uuid[:8]}-{int(time.time())}",
+           *env, sys.executable, "-I", os.path.realpath(__file__), "remember", uuid, "--title", title]
+    try:
+        subprocess.run(cmd, check=True, capture_output=True, timeout=30)
+        return True
+    except (OSError, subprocess.SubprocessError) as err:
+        remember_status(uuid, status="failed", title=title, error=f"could not start: {err.__class__.__name__}")
+        return False
+
+
+def cmd_remember(key, title=None, note_file=None):
+    """afield remember <id>: (re)write the note on a chat, e.g. after a failure."""
+    if not re.fullmatch(r"[0-9a-f-]{4,36}", key):
+        sys.exit(f"afield: remember needs a session id (at least 4 characters), not '{key}'.")
+    paths = glob.glob(f"{PROJECTS_DIR}/*/{key}*.jsonl")
+    uuids = {os.path.basename(p)[:-len(".jsonl")] for p in paths}
+    if len(uuids) != 1:
+        sys.exit(f"afield: '{key}' matched {len(uuids)} transcripts" + (": use more of its id." if uuids else "."))
+    uuid, path = uuids.pop(), paths[0]
+    entry = load().get(uuid, {})
+    title = title or entry.get("title") or entry.get("name") or transcript_title(path) or uuid[:8]
+    try:
+        answer = None if note_file is None else read_text(note_file) or None
+        note = remember(uuid, path, title, answer, shutil.which("claude") or "claude")
+    except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+        remember_status(uuid, status="failed", title=title, error=str(err)[:300])
+        sys.exit(f"afield: no note on {title}: {err}")
+    remember_status(uuid, status="saved" if note else "nothing", title=title, note=note)
+    print(f"Note on {title}: {note}" if note else f"{title} held nothing worth keeping; no note written.")
+
+
+def cmd_retire(key=None, note_file=None):
     with Locked():
         registry = load()
         if key is None:
@@ -2350,6 +2699,17 @@ def cmd_retire(key=None):
         phone = "archived on the phone" if archived else "could NOT archive on the phone (do it in the app)"
     print(f"Retired {name}: {phone}"
           + ", no longer tracked. Its transcript is still on disk.")
+    path = transcript_path(entry.get("cwd") or SERVED_DIR, uuid)
+    if note_file is not None:
+        try:
+            note = remember(uuid, path, name, read_text(note_file) or None, shutil.which("claude") or "claude")
+            remember_status(uuid, status="saved" if note else "nothing", title=name, note=note)
+            print(f"Note saved: {note}" if note else "No note: nothing worth keeping.")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as err:
+            print(f"The note was not saved ({err}); writing one in the background instead.")
+            note_file = None
+    if note_file is None and start_remember(uuid, path, name):
+        print("A note on this chat is being written into Claude Code's memory (afield status shows when).")
     for w in windows:  # a moment later, so a session retiring itself can still finish this reply
         subprocess.Popen(["tmux", "-L", TMUX[2], "run-shell", "-b", f"sleep 5; tmux -L {TMUX[2]} kill-window -t {w}"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2403,8 +2763,21 @@ def main(argv):
     elif len(argv) == 4 and argv[1] in ("reopen", "adopt") and sorted(argv[2:]).count("--revive") == 1:
         key = next(a for a in argv[2:] if a != "--revive")
         {"reopen": cmd_reopen, "adopt": cmd_adopt}[argv[1]](key, revive_forgotten=True)
-    elif argv[1:2] == ["retire"] and len(argv) <= 3:
-        cmd_retire(argv[2] if len(argv) == 3 else None)
+    elif argv[1:2] == ["retire"] and len(argv) <= 5 and argv.count("--note") <= 1:
+        rest = argv[2:]
+        note = None
+        if "--note" in rest:
+            i = rest.index("--note")
+            if i + 1 >= len(rest):
+                sys.exit("usage: afield retire [name|id] [--note FILE]")
+            note = rest.pop(i + 1)
+            rest.pop(i)
+        if len(rest) > 1:
+            sys.exit("usage: afield retire [name|id] [--note FILE]")
+        cmd_retire(rest[0] if rest else None, note)
+    elif argv[1:2] == ["remember"] and len(argv) in (3, 5) and (len(argv) == 3 or argv[3] in ("--title", "--note")):
+        opts = dict(zip(argv[3::2], argv[4::2]))
+        cmd_remember(argv[2], opts.get("--title"), opts.get("--note"))
     elif argv[1:] in (["--version"], ["version"]):
         print(f"afield {VERSION}")
     elif argv[1:] == ["alert", "test"]:

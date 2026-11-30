@@ -1304,6 +1304,152 @@ class LoginExpiry(unittest.TestCase):
         self.assertIsNone(rc.read_login("/nonexistent/claude"))
 
 
+class RetireNotes(unittest.TestCase):
+    def rec(self, kind, content, **kw):
+        return dict(type=kind, message=dict(content=content), **kw)
+
+    def chat(self):
+        return [
+            self.rec("user", "set up the backup job"),
+            self.rec("assistant", [{"type": "text", "text": "Doing it."}, {"type": "tool_use", "name": "Bash"}]),
+            self.rec("user", [{"type": "tool_result", "content": "huge output " * 100}]),
+            self.rec("user", "<system-reminder>noise</system-reminder>"),
+            self.rec("user", "This session is being continued... SUMMARY-ONE", isCompactSummary=True),
+            self.rec("user", "now add a timer"),
+            self.rec("assistant", [{"type": "text", "text": "Added backup.timer at 03:00."}]),
+            dict(type="bridge-session", sessionId="x"),
+            self.rec("assistant", [{"type": "text", "text": "subagent chatter"}], isSidechain=True),
+        ]
+
+    def test_condense_drops_tool_calls_and_keeps_summary_and_what_followed(self):
+        text = rc.condense_transcript(self.chat())
+        self.assertIn("- set up the backup job", text)  # your earlier message
+        self.assertIn("SUMMARY-ONE", text)
+        self.assertIn("**You:** now add a timer", text)
+        self.assertIn("**Claude:** Added backup.timer", text)
+        for gone in ("huge output", "noise", "Doing it.", "subagent chatter"):
+            self.assertNotIn(gone, text)
+        self.assertLess(text.index("set up the backup"), text.index("SUMMARY-ONE"))
+        self.assertLess(text.index("SUMMARY-ONE"), text.index("now add a timer"))
+
+    def test_only_the_last_summary_is_kept(self):
+        recs = self.chat() + [self.rec("user", "SUMMARY-TWO", isCompactSummary=True), self.rec("user", "last bit")]
+        text = rc.condense_transcript(recs)
+        self.assertNotIn("SUMMARY-ONE", text)
+        self.assertIn("SUMMARY-TWO", text)
+        self.assertIn("- now add a timer", text)  # became an earlier message
+
+    def test_over_budget_drops_the_oldest_first(self):
+        recs = [self.rec("user", f"message {i:03d} " + "x" * 50) for i in range(100)]
+        text = rc.condense_transcript(recs, budget=1000)
+        self.assertIn("message 099", text)
+        self.assertNotIn("message 000", text)
+        self.assertIn("left out", text)
+        self.assertLessEqual(len(text), 1100)
+
+    def test_a_long_message_keeps_its_start_and_end(self):
+        text = rc.message_text(self.rec("user", "START" + "y" * 10000 + "END"))
+        self.assertTrue(text.startswith("START") and text.endswith("END"))
+        self.assertLess(len(text), rc.MEMORY_MESSAGE_CHARS + 10)
+
+    def test_an_empty_chat_condenses_to_nothing(self):
+        self.assertEqual(rc.condense_transcript([dict(type="bridge-session")]), "")
+
+    NOTE = "---\nname: whatever\ndescription: Backup job for the homelab\nmetadata:\n  type: project\n---\n- **Done:** timer at 03:00\n"
+
+    def test_parse_sets_the_name_to_the_file_stem(self):
+        note, desc = rc.parse_memory_note(self.NOTE, "2026-11-30-backup-abcd1234")
+        self.assertIn("name: 2026-11-30-backup-abcd1234\n", note)
+        self.assertNotIn("whatever", note)
+        self.assertEqual(desc, "Backup job for the homelab")
+
+    def test_parse_accepts_a_fenced_answer_and_nothing(self):
+        self.assertIsNotNone(rc.parse_memory_note("```markdown\n" + self.NOTE + "```", "s"))
+        self.assertEqual(rc.parse_memory_note("NOTHING", "s"), ("", ""))
+        self.assertEqual(rc.parse_memory_note("Nothing.", "s"), ("", ""))
+
+    def test_parse_refuses_what_is_not_a_note(self):
+        self.assertIsNone(rc.parse_memory_note("Here is a summary: it went fine.", "s"))
+        self.assertIsNone(rc.parse_memory_note("---\nname: x\n---\nbody", "s"))  # no description
+
+    def test_parse_cuts_a_long_note_and_removes_secrets(self):
+        body = "\n".join(f"- line {i}" for i in range(200))
+        note, _ = rc.parse_memory_note(self.NOTE + "token sk-ant-oat01-abcdefghijklmnop\n"
+                                       + "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123\n" + body, "s")
+        self.assertNotIn("abcdefghijklmnop", note)
+        self.assertIn("[secret removed]", note)
+        self.assertIn("Bearer [secret removed]", note)
+        self.assertLessEqual(len(note.split("---\n", 2)[2].strip().splitlines()), rc.MEMORY_NOTE_LINES + 1)
+
+    def test_the_index_lists_a_chat_once_newest_first(self):
+        idx = rc.with_index_line("", "- [A](a.md) — a", "a.md")
+        idx = rc.with_index_line(idx, "- [B](b.md) — b", "b.md")
+        idx = rc.with_index_line(idx, "- [A](a.md) — a again", "a.md")
+        self.assertTrue(idx.startswith(rc.MEMORY_INDEX_HEAD))
+        lines = idx[len(rc.MEMORY_INDEX_HEAD):].splitlines()
+        self.assertEqual(lines, ["- [A](a.md) — a again", "- [B](b.md) — b"])
+
+    def test_memory_md_gets_the_pointer_once(self):
+        once = rc.with_pointer("- [X](x.md) — x")
+        self.assertEqual(once, "- [X](x.md) — x\n" + rc.MEMORY_POINTER + "\n")
+        self.assertEqual(rc.with_pointer(once), once)
+        self.assertEqual(rc.with_pointer(""), rc.MEMORY_POINTER + "\n")
+
+    def test_the_prompt_says_when_the_chat_was_last_active(self):
+        self.assertIn("last active on 2026-11-23, retired on 2026-11-30",
+                      rc.memory_prompt("T", "u", "2026-11-30", "", "2026-11-23"))
+
+    def test_slug(self):
+        self.assertEqual(rc.memory_slug("Data Governance (O&P)"), "data-governance-o-p")
+        self.assertEqual(rc.memory_slug(""), "chat")
+
+    def test_remember_files_the_note_index_and_pointer(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "u.jsonl")
+        with open(path, "w") as fh:
+            fh.write(json.dumps(self.rec("user", "hello")) + "\n")
+        os.makedirs(os.path.join(d, "memory"))
+        with open(os.path.join(d, "memory", "MEMORY.md"), "w") as fh:
+            fh.write("- [Old](old.md) — old\n")
+        asked = []
+        real = rc.summarise
+        rc.summarise = lambda prompt, claude="claude": asked.append(prompt) or self.NOTE
+        try:
+            note = rc.remember("abcd1234-0000", path, "Backup job")
+            again = rc.remember("abcd1234-0000", path, "Backup job")
+        finally:
+            rc.summarise = real
+        self.assertEqual(note, again)  # the same chat noted twice keeps one file
+        self.assertTrue(os.path.basename(note).endswith("-backup-job-abcd1234.md"))
+        self.assertIn("**You:** hello", asked[0])
+        self.assertIn("- [Old](old.md)", asked[0])  # the summariser sees the existing notes
+        with open(os.path.join(d, "memory", "retired", "INDEX.md")) as fh:
+            index = fh.read()
+        self.assertEqual(index.count("[Backup job]("), 1)
+        with open(os.path.join(d, "memory", "MEMORY.md")) as fh:
+            self.assertEqual(fh.read(), "- [Old](old.md) — old\n" + rc.MEMORY_POINTER + "\n")
+
+    def test_remember_with_nothing_to_keep_writes_nothing(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "u.jsonl")
+        with open(path, "w") as fh:
+            fh.write(json.dumps(self.rec("user", "hi")) + "\n")
+        self.assertEqual(rc.remember("u", path, "t", answer="NOTHING"), "")
+        self.assertFalse(os.path.exists(os.path.join(d, "memory")))
+
+    def test_remember_refuses_a_bad_answer(self):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "u.jsonl")
+        open(path, "w").close()
+        with self.assertRaises(RuntimeError):
+            rc.remember("u", path, "t", answer="sure, here you go")
+
+    def test_status_words(self):
+        self.assertIn("retry: afield remember abcd1234",
+                      rc.remember_words(dict(uuid="abcd1234-x", status="failed", title="T", at=0, error="boom")))
+        self.assertIn("last note: T", rc.remember_words(dict(uuid="u", status="saved", title="T", at=0, note="/n.md")))
+
+
 class NewTitle(unittest.TestCase):
     def test_a_title_that_looks_like_a_flag_is_refused(self):
         # the title is passed to claude after the flags; "-p x" would turn into a flag

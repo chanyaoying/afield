@@ -31,6 +31,7 @@ failed or changed contract, follow the playbook there.
 | move in a session from a plain terminal | `afield adopt <id>` (or `adopt --revive <id>` if stopped) |
 | stop tracking | `afield forget <name\|id>` |
 | archive + forget + close | `afield retire [name\|id]` or `/afield-retire` |
+| notes left by retired chats | `~/.claude/projects/<folder>/memory/retired/INDEX.md`; rewrite one: `afield remember <id>` |
 | logs | `afield logs` |
 | is everything we rely on in Claude Code / Even still the same? | `afield doctor` (`--e2e`, `--candidate <binary>`) |
 

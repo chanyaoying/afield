@@ -257,6 +257,9 @@
     "title"
    ]
   },
+  "MEM-1": {
+   "memory_md": true
+  },
   "SCREEN-1": {
    "found": [
     "Accessing workspace:",
@@ -315,6 +318,27 @@
     "ownerOrganizationUuid",
     "sessionId",
     "type"
+   ]
+  },
+  "TRANS-5": {
+   "keys": [
+    "cwd",
+    "entrypoint",
+    "gitBranch",
+    "isCompactSummary",
+    "isSidechain",
+    "isVisibleInTranscriptOnly",
+    "message",
+    "parentUuid",
+    "promptId",
+    "sessionId",
+    "slug",
+    "timestamp",
+    "turnPosition",
+    "type",
+    "userType",
+    "uuid",
+    "version"
    ]
   }
  },

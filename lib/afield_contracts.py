@@ -276,6 +276,22 @@ def check_server_flags(ctx):
                   [f"`claude remote-control --help` no longer lists --{f}" for f in missing], {"flags": sorted(flags)})
 
 
+SUMMARY_FLAGS = {"print", "model", "no-session-persistence", "tools", "strict-mcp-config", "settings",
+                 "system-prompt"}
+
+
+@contract("CLI-3", "static", "`claude -p` takes the flags the retire-note summariser runs with",
+          ["summarise"], critical=False)
+def check_summary_flags(ctx):
+    # Not critical: without them a retired chat just gets no note (afield status says so).
+    if not getattr(ctx.rc, "RETIRE_SAVES_MEMORY", True):
+        return turned_off("CLI-3", "retire_saves_memory")
+    flags = help_flags(ctx.help())
+    missing = sorted(SUMMARY_FLAGS - flags)
+    return result("CLI-3", FAIL if missing else OK, [f"`claude --help` no longer lists --{f}" for f in missing],
+                  None)  # the flag list itself is CLI-1's observation
+
+
 BINARY_NAMES = ["bridgeSessionId", "procStart", "statusUpdatedAt", "sessionId", "bridge-session",
                 "sdk-ts", "ccr-byoc-2025-07-29", "/v1/sessions"]
 
@@ -537,6 +553,70 @@ def check_compact_json(ctx):
         except OSError:
             continue
     return result("TRANS-4", SKIP, ["no tracked transcript with a user message"])
+
+
+COMPACT_NEEDLE = '"isCompactSummary":true'
+CONTINUED_NEEDLE = "This session is being continued from a previous conversation"
+
+
+@contract("TRANS-5", "live", "a context summary in a transcript is a user line with isCompactSummary and text content",
+          ["condense_transcript"], critical=False)
+def check_compact_summary(ctx):
+    # Not critical: without it a retire note is written from the newest messages only.
+    if not getattr(ctx.rc, "RETIRE_SAVES_MEMORY", True):
+        return turned_off("TRANS-5", "retire_saves_memory")
+    unmarked = []
+    for e, r in tracked_live(ctx):
+        path = ctx.rc.transcript_path(r.get("cwd"), e["uuid"])
+        try:
+            found = scan_file(path, [COMPACT_NEEDLE, CONTINUED_NEEDLE])
+        except OSError:
+            continue
+        if COMPACT_NEEDLE in found:
+            with open(path, errors="replace") as fh:
+                for line in fh:
+                    if COMPACT_NEEDLE in line:
+                        try:
+                            record = json.loads(line)
+                        except ValueError:
+                            continue
+                        content = (record.get("message") or {}).get("content")
+                        ok = record.get("type") == "user" and isinstance(content, str)
+                        return result("TRANS-5", OK if ok else FAIL, [] if ok else [
+                            f"{e['uuid'][:8]}: the context summary is no longer a user line with text content"],
+                            {"keys": sorted(record)})
+        elif CONTINUED_NEEDLE in found:
+            unmarked.append(e["uuid"][:8])
+    if unmarked:
+        return result("TRANS-5", FAIL, [f"{', '.join(unmarked)}: a context summary without isCompactSummary"])
+    return result("TRANS-5", SKIP, ["no running chat has run out of context yet"])
+
+
+@contract("MEM-1", "live", "Claude Code keeps auto-memory in projects/<folder>/memory/ and loads its MEMORY.md",
+          ["memory_dir", "remember"], critical=False)
+def check_auto_memory(ctx):
+    # Not critical: if it breaks, retire notes are written where no chat reads them.
+    if not getattr(ctx.rc, "RETIRE_SAVES_MEMORY", True):
+        return turned_off("MEM-1", "retire_saves_memory")
+    problems = []
+    if "MEMORY.md" not in scan_file(ctx.claude, ["MEMORY.md"]):
+        problems.append(f"'MEMORY.md' no longer appears in {ctx.claude}")
+    if os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY"):
+        problems.append("CLAUDE_CODE_DISABLE_AUTO_MEMORY is set: chats do not read memory")
+    try:
+        with open(os.path.expanduser("~/.claude/settings.json")) as fh:
+            settings = json.load(fh)
+    except (OSError, ValueError):
+        settings = {}
+    if settings.get("autoMemoryDirectory"):
+        problems.append("settings.json sets autoMemoryDirectory: chats read memory from there, not projects/<folder>/memory")
+    if settings.get("autoMemoryEnabled") is False:
+        problems.append("settings.json turns auto-memory off (autoMemoryEnabled: false)")
+    folder = ctx.rc.memory_dir(ctx.rc.SERVED_DIR)
+    if not problems and not os.path.isdir(folder):
+        return result("MEM-1", SKIP, [f"{folder} does not exist yet (no chat has saved a memory)"])
+    return result("MEM-1", FAIL if problems else OK, problems,
+                  {"memory_md": os.path.exists(os.path.join(folder, "MEMORY.md"))})
 
 
 @contract("CRED-1", "live", "the OAuth token is at claudeAiOauth.accessToken in .credentials.json",

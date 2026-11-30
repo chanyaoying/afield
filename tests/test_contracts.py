@@ -254,6 +254,54 @@ class BackgroundSessionCheck(unittest.TestCase):
         self.assertEqual(c.blocking([r]), [])
 
 
+class RetireNoteChecks(unittest.TestCase):
+    def test_summary_flags(self):
+        good = "--print --model --no-session-persistence --tools --strict-mcp-config --settings --system-prompt"
+        ctx = c.Ctx(rc, fake_program({"--help": good}))
+        self.assertEqual(c.check_summary_flags(ctx)["status"], c.OK)
+        ctx = c.Ctx(rc, fake_program({"--help": good.replace("--no-session-persistence ", "")}))
+        r = c.check_summary_flags(ctx)
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("--no-session-persistence", r["detail"][0])
+        self.assertEqual(c.blocking([r]), [])
+
+    def test_off_skips_all_three(self):
+        with Patched(RETIRE_SAVES_MEMORY=False):
+            for fn in (c.check_summary_flags, c.check_compact_summary, c.check_auto_memory):
+                self.assertEqual(fn(c.Ctx(rc, fake_program({"--help": ""})))["off"], True)
+
+    def memory_check(self, binary_bytes, settings=None, make_folder=True):
+        home, projects = tempfile.mkdtemp(), tempfile.mkdtemp()
+        os.makedirs(os.path.join(home, ".claude"))
+        if settings is not None:
+            with open(os.path.join(home, ".claude", "settings.json"), "w") as fh:
+                json.dump(settings, fh)
+        with Patched(PROJECTS_DIR=projects, SERVED_DIR="/home/me/afield"):
+            if make_folder:
+                os.makedirs(rc.memory_dir("/home/me/afield"))
+            old = os.environ.get("HOME")
+            os.environ["HOME"] = home
+            try:
+                return c.check_auto_memory(c.Ctx(rc, fake_program({"--help": ""}, binary_bytes)))
+            finally:
+                os.environ["HOME"] = old
+
+    def test_auto_memory_as_expected(self):
+        self.assertEqual(self.memory_check(b"MEMORY.md", {})["status"], c.OK)
+
+    def test_auto_memory_gone_from_the_binary_fails(self):
+        r = self.memory_check(b"NOTES.md", {})
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertEqual(c.blocking([r]), [])
+
+    def test_auto_memory_moved_or_off_in_settings_fails(self):
+        self.assertEqual(self.memory_check(b"MEMORY.md", {"autoMemoryDirectory": "/x"})["status"], c.FAIL)
+        self.assertEqual(self.memory_check(b"MEMORY.md", {"autoMemoryEnabled": False})["status"], c.FAIL)
+
+    def test_no_memory_folder_yet_skips(self):
+        self.assertEqual(self.memory_check(b"MEMORY.md", {}, make_folder=False)["status"], c.SKIP)
+
+
 class CredentialsOnlyWhenUsed(unittest.TestCase):
     def test_token_file_is_not_read_while_nothing_uses_it(self):
         with Patched(ARCHIVE_SYNC=False, PHONE_TITLES=False, RETIRE_ARCHIVES=False,
@@ -339,6 +387,26 @@ class TranscriptChecks(unittest.TestCase):
                      tmux_panes=lambda: [], pane_map=lambda panes: {},
                      live_processes=lambda panes: [{"uuid": self.uuid, "host": self.host}]):
             return fn(c.Ctx(rc))
+
+    def test_compact_summary_marked_passes(self):
+        self.transcript('{"type":"user","message":{"content":"hi"}}',
+                        '{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued from a previous conversation..."}}')
+        self.assertEqual(self.check(c.check_compact_summary)["status"], c.OK)
+
+    def test_compact_summary_without_the_flag_fails_without_pausing(self):
+        self.transcript('{"type":"user","message":{"content":"This session is being continued from a previous conversation..."}}')
+        r = self.check(c.check_compact_summary)
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("without isCompactSummary", r["detail"][0])
+        self.assertEqual(c.blocking([r]), [])
+
+    def test_compact_summary_that_is_no_longer_text_fails(self):
+        self.transcript('{"type":"system","isCompactSummary":true,"message":{"content":[{"type":"text"}]}}')
+        self.assertEqual(self.check(c.check_compact_summary)["status"], c.FAIL)
+
+    def test_no_summary_yet_skips(self):
+        self.transcript('{"type":"user","message":{"content":"hi"}}')
+        self.assertEqual(self.check(c.check_compact_summary)["status"], c.SKIP)
 
     def test_path_encoding(self):
         self.transcript('{"type":"user"}')

@@ -4,6 +4,14 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Added: retiring a chat leaves a short note on it in Claude Code's memory for its folder
+  (`memory/retired/`, listed in `retired/INDEX.md`, with one pointer line in `MEMORY.md`), so new
+  chats can pick up decisions, locations and open items. `/afield-retire` lets the chat write
+  its own note. Otherwise afield condenses the transcript (no tool calls or output) and runs one
+  headless `claude -p` with Sonnet in the background. New setting `retire_saves_memory` (on by
+  default), new commands `afield retire --note FILE` and `afield remember <id>`, a `notes` line in
+  `afield status`, and new contracts CLI-3, TRANS-5 and MEM-1 (none pauses anything).
+
 - Fixed: a chat branched off with a slash command can start as a Claude Code background session
   (`claude daemon`), outside afield's windows. afield showed it as "open elsewhere", and because it
   has no phone-link line in its transcript TRANS-2 failed, which paused moving, adoption and archive
