@@ -190,6 +190,25 @@ class StaticChecks(unittest.TestCase):
                 self.assertIn("not on afield's PATH", r["detail"][0])
                 self.assertEqual(c.blocking([r]), [])  # sessions still run, just without the glasses
 
+    def test_an_unsupported_even_version_is_named_with_the_rollback(self):
+        # 2026-12-02: Even Terminal 0.20.1 dropped --claude-allowed-tools and the claude-sync wrapper.
+        old_help = "Usage: even-terminal [options]\n  --port <n>\n  --log-file <f>\n  --log-level <l>\n" \
+                   "  --claude-allowed-tools <t>\n  even-terminal claude [args]"
+        new_help = "Usage: even-terminal [options] [command]\n  start [options]\n  claude [options] [args...]"
+        real = c.versions
+        try:
+            for help_text, version, status, hint in ((old_help, "0.10.5", c.OK, False),
+                                                      (new_help, "0.20.1", c.FAIL, True),
+                                                      (new_help, "0.10.9", c.FAIL, False)):
+                c.versions = lambda rc, claude=None, v=version: {"claude": "x", "even-terminal": v}
+                ctx = c.Ctx(rc)
+                ctx.even = fake_program({"--help": help_text})
+                r = c.check_even_flags(ctx)
+                self.assertEqual(r["status"], status, version)
+                self.assertEqual(any("not supported yet" in d and "@0.10.5" in d for d in r["detail"]), hint, version)
+        finally:
+            c.versions = real
+
     def test_screen_text(self):
         good = self.ctx(extra=" ".join(c.SCREEN_TEXT).encode())
         self.assertEqual(c.check_screen_text(good)["status"], c.OK)

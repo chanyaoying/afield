@@ -4,6 +4,12 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Changed: Even Terminal 0.10.x is the supported version for the glasses. Even Terminal 0.20
+  redesigned how wrapped terminals attach and how sessions are listed, which afield's glasses
+  support is built on. `install.sh` now refuses other versions (with the command to install
+  0.10.5), `afield doctor` names an unsupported version in EVEN-1, and CI checks the newest Even
+  Terminal in a separate job that reports without failing the run.
+
 - Added: retiring a chat leaves a short note on it in Claude Code's memory for its folder
   (`memory/retired/`, listed in `retired/INDEX.md`, with one pointer line in `MEMORY.md`), so new
   chats can pick up decisions, locations and open items. `/afield-retire` lets the chat write

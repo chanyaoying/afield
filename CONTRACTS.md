@@ -397,6 +397,11 @@ and `--port`, plus the `even-terminal claude` command. `even-terminal.service` u
 `launch_command()` wraps sessions as `even-terminal claude --resume <uuid> --remote-control`.
 **If it breaks:** the Even unit fails, or wrapped sessions exit at once. After 3 failed attempts a
 session starts unwrapped.
+**Supported versions:** 0.10.x. Even Terminal 0.20 (2026-12) redesigned wrapped terminals (a service
+registry in `~/.even-terminal/services/` instead of instance files, no `claude-sync` hook, Claude
+settings saved with `even-terminal config claude.*` instead of flags), so on 0.20 this check fails
+and names the version. `install.sh` refuses to install the glasses part with an unsupported
+version.
 **Check:** `check_even_flags`. Skipped when Even is not installed. If `even-terminal.service` is
 enabled but `even-terminal` is not on afield's PATH, it fails: the unit is then crash-looping (rerun
 `install.sh`, or `install.sh --without-even`).

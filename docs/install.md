@@ -16,10 +16,17 @@ phone app and, optionally, Even G2 glasses.
 | Python 3.10 or newer | afield is one stdlib-only Python file | `python3 --version` |
 | Claude Code, signed in | it runs the chats | `claude auth status` |
 | a Claude plan with Remote Control | the phone link ([Remote Control docs](https://code.claude.com/docs/en/remote-control)) | start `claude --remote-control` once |
-| Even Terminal (optional) | only for the Even G2 glasses | `even-terminal --version` |
+| Even Terminal 0.10.x (optional) | only for the Even G2 glasses | `even-terminal --version` |
 
-If you use the glasses, install Even Terminal first with `npm i -g @evenrealities/even-terminal`
-and pair the glasses by following its instructions.
+If you use the glasses, install Even Terminal 0.10.5 first and pair the glasses by following its
+instructions:
+
+```sh
+npm install -g @evenrealities/even-terminal@0.10.5
+```
+
+afield's glasses support works with Even Terminal 0.10.x. Version 0.20 changed how it connects
+to Claude, so it isn't supported yet, and `install.sh --with-even` stops if it finds it.
 
 `install.sh` checks most of these itself and stops before changing anything if one is missing.
 
@@ -102,6 +109,10 @@ cd ~/Projects/afield
 git pull
 ./install.sh
 ```
+
+Don't update Even Terminal past 0.10.x yet. If it was updated, roll it back with
+`npm install -g @evenrealities/even-terminal@0.10.5` and restart it from outside afield
+(`systemd-run --user systemctl --user restart even-terminal.service`).
 
 ## Installing or removing the glasses later
 

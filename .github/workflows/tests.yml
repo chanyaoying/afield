@@ -3,7 +3,7 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "17 4 * * *"  # nightly: the static contracts against the newest Claude Code
+    - cron: "17 4 * * *"  # nightly: the static contracts against the newest Claude Code and Even Terminal
   workflow_dispatch:
 
 jobs:
@@ -32,6 +32,21 @@ jobs:
         with:
           node-version: "22"
       - run: npm install -g @anthropic-ai/claude-code
-      - run: npm install -g @evenrealities/even-terminal || echo "even-terminal unavailable; its checks skip"
+      # The Even Terminal version afield supports; the newest one is checked by the job below.
+      - run: npm install -g @evenrealities/even-terminal@0.10.5 || echo "even-terminal unavailable; its checks skip"
       - run: claude --version
+      - run: python3 -I bin/afield doctor --candidate "$(command -v claude)"
+
+  contracts-latest-even-terminal:
+    # Reports whether the newest Even Terminal still matches what afield relies on. It does not fail
+    # the run: afield supports 0.10.x, and install.sh refuses other versions (see CONTRACTS.md EVEN-1).
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - run: npm install -g @anthropic-ai/claude-code @evenrealities/even-terminal
+      - run: even-terminal --version
       - run: python3 -I bin/afield doctor --candidate "$(command -v claude)"

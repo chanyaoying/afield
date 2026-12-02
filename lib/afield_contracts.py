@@ -346,6 +346,7 @@ def even_missing(cid, ctx):
     return result(cid, SKIP, ["even-terminal is not installed"])
 
 
+EVEN_SUPPORTED = "0.10."  # the Even Terminal series afield is built on
 EVEN_FLAGS = {"log-file", "log-level", "claude-allowed-tools", "port"}
 
 
@@ -359,6 +360,10 @@ def check_even_flags(ctx):
     problems = [f"`even-terminal --help` no longer lists --{f}" for f in sorted(EVEN_FLAGS - flags)]
     if not re.search(r"even-terminal claude\b", text):
         problems.append("`even-terminal --help` no longer lists the `claude` command")
+    version = versions(ctx.rc).get("even-terminal")
+    if problems and version and not str(version).startswith(EVEN_SUPPORTED):
+        problems.append(f"even-terminal {version} is not supported yet (afield needs {EVEN_SUPPORTED}x); roll back: "
+                        "npm install -g @evenrealities/even-terminal@0.10.5, then restart even-terminal.service")
     return result("EVEN-1", FAIL if problems else OK, problems, {"flags": sorted(flags)})
 
 

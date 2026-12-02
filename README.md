@@ -43,7 +43,7 @@ You type wherever is handy, and the other two follow.
 ## Quick start
 
 Needs Linux with systemd user services, tmux, Python 3.10+, and Claude Code signed in with a plan
-that includes Remote Control. Even Terminal is needed only for the glasses.
+that includes Remote Control. Even Terminal 0.10.x is needed only for the glasses.
 
 ```sh
 git clone https://github.com/chanyaoying/afield.git ~/Projects/afield
