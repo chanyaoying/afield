@@ -5,8 +5,8 @@
 Every setting is optional, and the defaults work; `afield config` prints the ones in use and `afield config help`
 describes each. Change one with `afield config set <key> <value>` (or `unset <key>` for the
 default): it checks the value, saves it and, for keys only the supervisor reads (`max_open`,
-`defer_above_gb`, `idle_seconds`, `archive_sync`, `phone_titles`, `auto_trust_dirs`), restarts
-the supervisor, which leaves sessions running. For the rest it says what to run: `memory_max_gb`
+`defer_above_gb`, `idle_seconds`, `archive_sync`, `phone_titles`, `auto_trust_dirs`,
+`adopt_ignore_dirs`), restarts the supervisor, which leaves sessions running. For the rest it says what to run: `memory_max_gb`
 needs `./install.sh`; `served_dir`, `even_port` and `glasses_only_afield` need `./install.sh` and
 only fully apply once the services restart, which restarts every session.
 
@@ -32,6 +32,7 @@ shown by `afield status`.
 | `alerts_secret_file` | `"~/.config/afield/alerts-secret"` | `json`: HMAC key requests are signed with; `ntfy`: access token. Optional |
 | `glasses_only_afield` | `true` | the glasses list only the sessions afield keeps open, under their phone titles (see [below](#the-glasses-session-list)) |
 | `auto_trust_dirs` | `[]` | folders whose "trust this folder?" prompt is answered yes, e.g. `["~"]` (Claude Code never saves trust for the home folder, so it asks there on every launch) |
+| `adopt_ignore_dirs` | `[]` | folders (and their subfolders) whose glasses chats afield never moves into a window, e.g. the folder of a second Even Terminal you are trying out |
 
 ## Notes on retired chats
 

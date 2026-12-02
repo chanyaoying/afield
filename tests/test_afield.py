@@ -189,6 +189,15 @@ class Adopt(unittest.TestCase):
     def test_already_tracked_session_is_not_adopted_again(self):
         self.assertFalse(self.a(self.t(), tracked={"g1"}))
 
+    def test_glasses_session_in_an_ignored_folder_is_left_alone(self):
+        t = self.t()
+        t["cwd"] = "/srv/even-test/sub"
+        adopt = lambda ignored: rc.should_adopt(t, now=1000, since=100, tracked=set(), live=set(),
+                                                min_idle=20, ignored=ignored)
+        self.assertFalse(adopt(["/srv/even-test"]))
+        self.assertTrue(adopt(["/srv/even-tes"]))
+        self.assertTrue(adopt([]))
+
     def test_glasses_sessions_from_before_adoption_was_switched_on_are_left_alone(self):
         self.assertFalse(self.a(self.t(created=50)))
 

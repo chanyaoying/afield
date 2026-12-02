@@ -4,6 +4,9 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- `adopt_ignore_dirs`: folders whose glasses chats afield leaves alone, e.g. a second Even
+  Terminal you are trying out.
+
 ## v0.2.0 (2026-12-02)
 
 - Changed: the README is a short overview, with the details in `docs/`: a new step-by-step

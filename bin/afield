@@ -98,6 +98,9 @@ CONFIG_DEFAULTS = {
     # Folders whose "trust this folder?" prompt is answered yes. Claude Code never saves trust
     # for the home folder, so a session there asks on every launch.
     "auto_trust_dirs": [],
+    # Folders (and their subfolders) whose glasses chats afield leaves alone, e.g. a second Even
+    # Terminal you are trying out.
+    "adopt_ignore_dirs": [],
     # The glasses list only the sessions afield keeps open, under their phone titles, through
     # `afield even-proxy` in front of Even Terminal. Off: they list every recent transcript.
     "glasses_only_afield": True,
@@ -131,6 +134,8 @@ CONFIG_HELP = {
                             "folder (one Sonnet run on your login)", "supervisor"),
     "auto_trust_dirs": ("folders whose \"trust this folder?\" prompt is answered yes, e.g. ~",
                         "supervisor"),
+    "adopt_ignore_dirs": ("folders (and their subfolders) whose glasses chats are never moved into a "
+                          "window, e.g. a test Even Terminal's folder", "supervisor"),
     "glasses_only_afield": ("the glasses list only afield's sessions, under their phone titles",
                             "restart"),
     "alerts_url": ("webhook told when a contract fails or passes again; empty: no alerts "
@@ -283,6 +288,8 @@ EVEN_PORT = int(CONFIG["even_port"])
 
 # Only these folders' trust prompt is answered (config: auto_trust_dirs). Nowhere else is.
 AUTO_TRUST_DIRS = [os.path.expanduser(d).rstrip("/") or "/" for d in CONFIG["auto_trust_dirs"]]
+# Glasses chats from these folders are never adopted (config: adopt_ignore_dirs).
+ADOPT_IGNORE_DIRS = [os.path.expanduser(d) for d in CONFIG["adopt_ignore_dirs"]]
 
 # Contract alerts (config: alerts_*). The secret never goes in config.json, which `afield config` prints.
 ALERTS_URL = CONFIG["alerts_url"]
@@ -389,11 +396,18 @@ def should_convert(proc, now_ms, min_idle_ms, handover=False):
             and now_ms - (proc["status_at"] or 0) >= min_idle_ms)
 
 
-def should_adopt(t, now, since, tracked, live, min_idle):
-    """t: a transcript summary. Glasses sessions are Agent SDK transcripts from Even Terminal."""
+def under(path, folder):
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder.rstrip("/") + "/")
+
+
+def should_adopt(t, now, since, tracked, live, min_idle, ignored=()):
+    """t: a transcript summary. Glasses sessions are Agent SDK transcripts from Even Terminal.
+    ignored: folders whose chats are left alone (config adopt_ignore_dirs)."""
     # contract: TRANS-3 (glasses chats are Agent SDK transcripts, entrypoint sdk-ts)
     return (t["entrypoint"] == "sdk-ts" and t["uuid"] not in tracked and t["uuid"] not in live
-            and t["created"] >= since and now - t["mtime"] >= min_idle)
+            and t["created"] >= since and now - t["mtime"] >= min_idle
+            and not any(under(t.get("cwd") or "", d) for d in ignored))
 
 
 def classify(ancestors, panes, cgroup, kind=None):
@@ -1970,7 +1984,8 @@ def tick(state):
     if wrapped is not None and not paused:
         since = adopt_since()
         for t in recent_transcripts():
-            if t["cwd"] and should_adopt(t, time.time(), since, set(registry), live, IDLE_MS / 1000):
+            if t["cwd"] and should_adopt(t, time.time(), since, set(registry), live, IDLE_MS / 1000,
+                                                ADOPT_IGNORE_DIRS):
                 entry = registry[t["uuid"]] = dict(uuid=t["uuid"], state="open", cwd=t["cwd"],
                                                    name="glasses-" + t["uuid"][:4], absent=0, attempts=0)
                 log(f"adopting glasses session {t['uuid'][:8]} in {t['cwd']}")
