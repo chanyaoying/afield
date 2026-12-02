@@ -12,7 +12,7 @@ nothing needs root):
 only when `archive_sync`, `phone_titles` or `retire_archives` is on, to call Anthropic's
 undocumented sessions API. All three are off by default; then afield never opens that file. It
 never logs or prints the token. Using it from a tool other than Claude Code may not be allowed by
-the terms for your account: at your own risk (see the README).
+the terms for your account: at your own risk (see [Configuration](docs/configuration.md#at-your-own-risk)).
 
 **Notes on retired chats.** With `retire_saves_memory` on (the default), retiring a chat sends a
 condensed copy of it (your messages and Claude's replies, without tool calls or their output) to

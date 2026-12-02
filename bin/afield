@@ -102,7 +102,7 @@ CONFIG_DEFAULTS = {
     # `afield even-proxy` in front of Even Terminal. Off: they list every recent transcript.
     "glasses_only_afield": True,
     # Where to say that a contract failed (and when they pass again); empty: nowhere. See
-    # "Alerts" in the README. alerts_format: json (POST {source, title, text}, HMAC-signed when
+    # "Alerts" in docs/configuration.md. alerts_format: json (POST {source, title, text}, HMAC-signed when
     # the secret file exists), ntfy (the secret file holds an access token, if any), slack, discord.
     "alerts_url": "",
     "alerts_format": "json",
@@ -1210,7 +1210,7 @@ def fetch_title(link):
 # --- the glasses' session list (afield even-proxy) --------------------------------------------
 # The glasses list sessions with GET /api/sessions on Even Terminal. Even answers with the newest
 # transcripts of every project, each under its transcript title, and a window's --remote-control
-# without a name writes the folder's name as that title ("claude-rc-eb"). So Even listens on
+# without a name writes the folder's name as that title ("afield-eb"). So Even listens on
 # 127.0.0.1 only (EVEN_HOST_MODE=interface, lo), and this proxy takes the address the glasses use.
 # It passes their requests on, except that the list holds only the sessions afield keeps open,
 # under their phone titles.  contract: EVEN-4, EVEN-5

@@ -12,7 +12,7 @@ glasses. The supervisor (`afield-supervisor.service`, 5 s tick; everything group
 under `afield.target`) keeps them running.
 
 The repository is the folder two levels above `readlink -f ~/.local/bin/afield` (below: `<repo>`).
-Full documentation: `<repo>/README.md`. Read it before changing anything.
+Full documentation: `<repo>/README.md` and `<repo>/docs/` (install, commands, configuration, how-it-works). Read `docs/how-it-works.md` before changing anything.
 Everything afield assumes about Claude Code, Even, tmux and systemd internals is catalogued by ID
 in `<repo>/CONTRACTS.md`. If `afield doctor` or `afield status` reports a
 failed or changed contract, follow the playbook there.
@@ -59,7 +59,7 @@ Settings (served folder, caps, idle time, the opt-in phone API, auto-trusted fol
 - The only transcript write afield makes is appending a `bridge-session` line, which `keep_link`
   does. Never rewrite transcripts.
 - Never start `claude` with `--continue` or `--name`, or as a `--bg` job. Never add a server-owned
-  session (keep `--no-create-session-in-dir`). See "Verified behaviour" in the README for why.
+  session (keep `--no-create-session-in-dir`). See "Verified behaviour" in docs/how-it-works.md for why.
 - After editing the script, `systemctl --user restart afield-supervisor`. This doesn't touch running
   sessions. Restarting `afield-tmux` or `even-terminal` *does* restart every session; ask first.
 - Archiving or retiring is outward-facing (it changes the phone). Do it only when the user asks.

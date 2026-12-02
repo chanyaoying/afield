@@ -64,44 +64,6 @@ for t in test_afield test_contracts; do
   python3 -I "$REPO/tests/$t.py" >/dev/null 2>&1 || { echo "tests/$t.py fails; nothing changed" >&2; exit 1; }
 done
 
-# afield was called claude-rc. An install under that name is moved over once: its units are stopped
-# (this ends every session; the new supervisor brings them back on their phone links, ~1 min), its
-# links, wants and drop-ins removed, and its config and state moved. Sessions keep running in the
-# old served folder (~/claude-rc), because their transcripts are filed under it.
-OLDU="claude-rc-supervisor.service claude-rc.service claude-rc-tmux.service"
-if [ -e $UNITS/claude-rc.target ] || [ -L $UNITS/claude-rc.target ] || [ -L ~/.local/bin/claude-rc ]; then
-  echo "migrating from claude-rc"
-  systemctl --user stop $OLDU claude-rc.target 2>/dev/null || true
-  if [ -L $UNITS/even-terminal.service ] && [ $EVEN = keep ]; then EVEN=install; fi
-  systemctl --user stop even-terminal.service 2>/dev/null || true
-  rm -rf $UNITS/claude-rc.target.wants $UNITS/claude-rc*.d
-  rm -f $UNITS/default.target.wants/claude-rc.target $UNITS/claude-rc*.service $UNITS/claude-rc.slice \
-    $UNITS/claude-rc.target $UNITS/even-terminal.service.d/50-claude-rc-config.conf \
-    ~/.local/bin/claude-rc ~/.claude/skills/claude-rc
-  rm -rf ~/.local/share/claude-rc
-  OLDCONF=${XDG_CONFIG_HOME:-$HOME/.config}/claude-rc NEWCONF=${XDG_CONFIG_HOME:-$HOME/.config}/afield
-  if [ -d "$OLDCONF" ] && ! [ -e "$NEWCONF" ]; then mv "$OLDCONF" "$NEWCONF"; echo "moved   $OLDCONF -> $NEWCONF"; fi
-  NEWSTATE=${XDG_STATE_HOME:-$HOME/.local/state}/afield
-  if [ -d ~/.claude/rc-sessions ] && ! [ -e "$NEWSTATE" ]; then
-    mkdir -p "$(dirname "$NEWSTATE")"; mv ~/.claude/rc-sessions "$NEWSTATE"; echo "moved   ~/.claude/rc-sessions -> $NEWSTATE"
-  fi
-  if [ -d ~/claude-rc ]; then  # keep serving the old folder unless the config already names one
-    mkdir -p "$NEWCONF"
-    python3 -I - "$NEWCONF/config.json" <<'PY'
-import json, os, sys
-path = sys.argv[1]
-conf = json.load(open(path)) if os.path.exists(path) else {}
-if "served_dir" not in conf:
-    conf["served_dir"] = "~/claude-rc"
-    with open(path + ".tmp", "w") as f:
-        json.dump(conf, f, indent=2); f.write("\n")
-    os.replace(path + ".tmp", path)
-    print(f"set     served_dir ~/claude-rc in {path}")
-PY
-  fi
-  systemctl --user daemon-reload
-fi
-
 link bin/afield                   ~/.local/bin/afield
 link tests/test_afield.py         ~/.local/share/afield/test_afield.py derived  # repo copy finds the script itself
 link claude/commands/afield-retire.md ~/.claude/commands/afield-retire.md

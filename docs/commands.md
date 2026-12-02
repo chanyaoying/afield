@@ -1,0 +1,79 @@
+# Commands
+
+[← back to the README](../README.md)
+
+## Everyday
+
+```
+afield                       attach to the tmux view (one window per chat)
+afield new [title]           start a new chat with its own window and phone link
+afield open <name|id>        attach, focused on one chat (moves or reopens it first if needed)
+afield list                  tracked chats: id, name, where each runs (or starting / queued /
+                                failed), its memory, its phone link
+afield status                services, server health, glasses, memory, chats vs the cap, login,
+                                retire notes, contracts
+afield retire [name|id]      stop keeping a chat: close its window 5 s later, archive it in the
+                                app (with retire_archives) and save a memory note on it (with
+                                retire_saves_memory). No argument: the chat you run it from
+/afield-retire [name|id]     the same, typed inside any chat
+```
+
+In tmux: `Ctrl-b n` / `Ctrl-b p` for the next or previous chat, `Ctrl-b w` to pick one from a list,
+and `Ctrl-b d` to leave. Chats keep running when you leave.
+
+## Bringing chats back
+
+```
+afield reopen <name|id>      bring back a closed, failed or queued chat
+afield reopen --revive <id>  same, for a forgotten or never-tracked chat (finds its transcript)
+afield open --revive <id>    attach to it as well
+afield list --all            also forgotten and untracked chats from the last 14 days, with their
+                                first message: the ids to give --revive
+afield adopt <id>            hand over a chat running in a plain terminal; once it has been idle
+                                5 s it is stopped there and resumed in a window
+afield adopt --revive <id>   same; if it is not running anywhere, revive and reopen it
+afield forget <name|id>      stop tracking a chat (its transcript and phone entry stay)
+afield remember <id>         (re)write the memory note on a retired chat, e.g. after a failure
+afield retire <id> --note F  retire, using the note in file F instead of writing one
+```
+
+## Settings and checks
+
+```
+afield config [key]          the settings in use: defaults plus ~/.config/afield/config.json
+afield config set <key> <value...>
+                             check and save one setting; restarts the supervisor when that is all
+                                it needs, otherwise says what to run
+afield config unset <key>    put a setting back to its default
+afield config help           every setting: value, default, what a change needs
+afield status --json         afield status as JSON, for scripts and monitoring
+afield logs                  follow the supervisor's log (journalctl)
+afield doctor                check everything afield relies on in Claude Code, Even, tmux and
+                                systemd (see CONTRACTS.md)
+afield doctor --e2e          also end to end: a throwaway chat whose link must survive a resume,
+                                then archived and removed (adds one short-lived chat to the phone)
+afield doctor --candidate P  check a claude binary before switching to it
+afield doctor --update-snapshot   accept today's shapes as the new baseline (commit the file)
+afield alert test            send a test message to alerts_url
+afield help                  usage
+afield --version             afield's version
+afield supervise             the supervisor loop (run by afield-supervisor.service)
+```
+
+If a command prints "waiting for the supervisor…", the supervisor is in the middle of moving or
+starting a chat. That takes a few seconds, rarely up to a minute, and the command then continues
+by itself.
+
+## What `afield list` shows
+
+| State | Meaning |
+|---|---|
+| `terminal+phone+glasses` | running in its window, reachable from all three |
+| `terminal+phone` | running without the glasses wrapper (Even Terminal is off or down) |
+| `PHONE DISCONNECTED` | running, but its phone link dropped; afield relaunches it when idle |
+| `phone (moving to terminal)` | a phone chat that moves into a window once idle |
+| `open elsewhere` | running outside afield, e.g. a `claude` you started in another terminal |
+| `queued` | waiting: `max_open` chats are already running (`afield reopen` starts it anyway) |
+| `closed` | you exited it; not reopened by itself (`afield reopen`) |
+| `failed` | 3 attempts to start it failed (`afield reopen`) |
+| `forgotten` | retired or forgotten; shown by `list --all` (`--revive` brings it back) |

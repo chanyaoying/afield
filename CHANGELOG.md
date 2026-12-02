@@ -75,9 +75,6 @@ First release. Changes since the first import (2026-11-09):
   `systemd-run`, and stops before changing anything if either is missing.
 - TRANS-2 no longer fails on a busy phone chat still hosted by the server; SESS-1 no longer flickers
   "changed" while a session without a phone link runs.
-- Renamed from claude-rc to afield: the command, units (`afield.target` and friends), tmux
-  socket, config (`~/.config/afield`), state (`~/.local/state/afield`) and environment variables
-  (`AFIELD_*`). `install.sh` migrates an existing claude-rc install.
 - MIT licence.
 - Config file `~/.config/afield/config.json` (`afield config` shows the settings in use):
   served folder, Even port, session and memory caps, idle time. `install.sh` passes the ones systemd

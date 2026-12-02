@@ -41,7 +41,7 @@ It runs the static and live checks:
 - every 10 minutes while some checks could only be skipped, e.g. right after boot
 
 Results go to `~/.local/state/afield/contracts.json`, and failures go to its log. With `alerts_url`
-set (see "Alerts" in the README), each new failure is also sent there once,
+set (see "Alerts" in [docs/configuration.md](docs/configuration.md#alerts)), each new failure is also sent there once,
 and again when everything passes; a send that fails is retried every 10 minutes. `afield alert test`
 checks the path.
 
@@ -145,7 +145,7 @@ The unit tests enforce all of these except the fake.
 `claude --session-id <uuid> --remote-control [title]`.
 **If it breaks:** windows open and exit at once; sessions go `failed` after 3 attempts.
 **Check:** `check_cli_flags`. The baseline holds the full flag list, so a rename shows as `+new -old`.
-**Never use** `--continue` or `--name` (see README, "Verified behaviour").
+**Never use** `--continue` or `--name` (see "Verified behaviour" in [docs/how-it-works.md](docs/how-it-works.md#verified-behaviour)).
 
 ### CLI-2
 

@@ -1,0 +1,173 @@
+# How afield works
+
+[← back to the README](../README.md)
+
+afield keeps every Claude Code chat on the machine in **one copy**, reachable from three places
+at once and surviving restarts and reboots:
+
+| Where | How it reaches the session |
+|---|---|
+| SSH terminal | a tmux window (`afield` attaches) |
+| Phone (Claude app) | Remote Control link (`claude.ai/code/session_…`) |
+| Even G2 glasses | Even Terminal's wrapper types glasses prompts into the same TUI |
+
+Each session is one interactive process:
+
+```
+even-terminal claude --resume <uuid> --remote-control
+```
+
+It runs in a tmux window tagged `@afield_uuid=<uuid>` on the private tmux server
+`-L afield`, in session `rc`. The phone, terminal and glasses all talk to that one process.
+
+## The services
+
+```
+systemd --user: afield.target groups them; all in afield.slice (MemoryHigh 6G, MemoryMax 8G)
+├── afield.service            claude remote-control --no-create-session-in-dir   (cwd ~/afield)
+│     where phone-started sessions are born, as headless children
+├── afield-tmux.service       tmux -L afield new-session -d -s rc -n shell
+│     window 0 = plain shell, one window per session after that
+├── afield-supervisor.service python3 -I ~/.local/bin/afield supervise   (5 s tick)
+│     reconciles the registry against processes and windows
+├── even-terminal.service        OPTIONAL (install.sh --with-even): Even server on :3456 for the
+│                                glasses; it also runs the glasses' per-turn Claude processes
+└── afield-even-proxy.service    with Even and glasses_only_afield: takes the glasses' address
+                                 (Even stays on 127.0.0.1) so they list only afield's sessions
+```
+
+`systemctl --user start|stop|restart afield.target` starts or stops everything at once
+(stopping stops every session; they come back on their phone links when it starts again).
+
+Why separate units: tmux holds the sessions, so the supervisor can restart (every code change)
+without touching them; the RC server is Claude Code's own process; Even is an optional add-on
+with its own lifecycle. One timing rules everything the supervisor does with a session that has
+gone quiet: **idle 5 s** (`IDLE_MS`), checked every 5 s, so a phone or glasses session is in its
+window 5–10 s after its last reply.
+
+## Even Terminal (optional)
+
+Only the glasses need it. Without it, sessions run in the terminal and on the phone as usual,
+started as plain `claude --resume <uuid> --remote-control`.
+
+- Not installed or disabled: sessions start without the wrapper straight away. Sessions that
+  were started with it are reopened without it.
+- Installed but down (e.g. at boot): the supervisor waits up to 90 s, then starts without it.
+- When it is up again, every session that started without it *only because it was down* is put
+  back on the wrapper once it is idle (`should_rewrap`). A session started without the wrapper on
+  purpose (the last of 3 launch attempts) is left alone.
+- The unit runs `even-terminal` directly (`Restart=always`, in the slice). Its startup banner
+  prints the full auth token and a pairing QR code, so stdout is discarded; the log is
+  `~/.even-terminal/logs/even-terminal.log`, and `even-terminal config` shows pairing details.
+
+## Files
+
+| Path | What |
+|---|---|
+| `~/.local/state/afield/registry.json` | one entry per session: state, host, link, title, Even instance… |
+| `~/.local/state/afield/registry.lock` | flock shared by the supervisor and every CLI command |
+| `~/.local/state/afield/adopt-since` | glasses sessions created before this time are never adopted |
+| `~/.claude/sessions/*.json` | Claude Code's own live-process records (pid, status, bridgeSessionId) |
+| `~/.claude/projects/<cwd>/<uuid>.jsonl` | transcripts; the last `bridge-session` line picks the phone link |
+| `~/.even-terminal/instances/*.json` | identity of the running Even server (pid:startedAt) |
+
+## What the supervisor does each tick
+
+1. **Duplicates.** It stops a headless server child whose transcript is already open in a window.
+2. **Records live sessions.** It classifies each process as `tmux`, `server`, `daemon` or `external`.
+3. **Refreshes titles** (only with `phone_titles` on). It refreshes phone titles from `GET /v1/sessions/<link>`, which renames the windows.
+   The titles and the archive list are fetched *before* the tick takes the registry lock
+   (`prefetch`), so a slow API never holds up CLI commands.
+4. **Archive sync, every 60 s** (only with `archive_sync` on). A *running* session that the app shows as `archived` is retired.
+5. **Moves sessions into windows.** This covers an idle (5 s) phone child, a handed-over terminal session, or an old `--bg` job.
+   The supervisor stops the process, makes sure the transcript's last `bridge-session` line names
+   the existing link, then launches it in a window. The phone keeps the same entry and title.
+   **One copy per session.** A chat started on the phone stays tied to the server it was created
+   on. While that server runs, the cloud gives every new phone message for the chat to the
+   server, not to the window. The server then starts a second copy, which takes over the phone
+   connection (the window stands down, code 4090), while the window finishes the reply it was in.
+   So once the server is empty again, and each moved window has been up a minute, holds its phone
+   link and is idle, the supervisor restarts it (a few seconds, no chat interrupted), and from then on the phone reaches the chat in its window only. Until then, if a
+   server copy appears while the window is still working, the supervisor presses Esc in the window
+   to stop that reply. Nobody sees it, but it would otherwise keep editing files.
+6. **Adopts glasses sessions.** These are `entrypoint: sdk-ts` transcripts, idle 5 s, created after `adopt-since`.
+   A glasses turn registers as a live process while it runs, so it is never taken mid-turn.
+7. **Reopens sessions.** It reopens sessions that died, plus everything after a tmux/server/Even restart or a reboot.
+   It starts one per tick, at most 6 running, only transcripts younger than 14 days, and only while the slice's working set (memory minus reclaimable file cache) is under 5 GB.
+   After 3 failed attempts a session is marked `failed`; the last attempt runs without the Even wrapper.
+8. **Relaunches windows that need it** (idle 5 s): one whose Remote Control stood down (code 4090)
+   or otherwise lost its phone link (its session file no longer has `bridgeSessionId`; `afield list`
+   shows `PHONE DISCONNECTED`),
+   and one that started without the glasses because Even was down, once Even is back.
+9. **Window upkeep.** It closes dead or duplicate windows, renames windows, and auto-answers the trust prompt, only for the folders in `auto_trust_dirs` (none by default).
+   It also answers Claude Code's "Teach auto mode about your environment?" pop-up with "Don't
+   show again" (and closes its setup screen with Esc). The glasses send a message as typing plus
+   Enter, so while that pop-up is open the Enter answers it and the message is lost. Contract SCREEN-2.
+10. **Server health.** It logs every automatic restart of the Remote Control server; `afield status` warns at 3 in an hour.
+
+Before each tick it also checks the **contracts** (see [Contract tests](#contract-tests)):
+- at start
+- when the `claude` or `even-terminal` version changes
+- every 6 hours
+
+With `alerts_url` set, a new contract failure (and the all-clear after it; "changed" is not sent)
+is sent to your webhook, so it reaches your phone (see [Alerts](configuration.md#alerts)).
+
+While a critical contract fails, steps 4, 5 and 6 pause, along with writing `bridge-session`
+lines. Steps 7 to 9 keep running.
+
+## Session states (`registry.json`)
+
+| state | meaning |
+|---|---|
+| `open` | should be running; the supervisor keeps it up |
+| `closed` | you exited it (it stopped while its host was unchanged); not reopened |
+| `failed` | 3 launch attempts failed; `afield reopen` |
+| `forgotten` | a marker, kept so the session is never re-adopted; `--revive` brings it back |
+
+## Contract tests
+
+afield depends on internals nobody promised to keep stable: session files, transcript records, a
+beta API, CLI flags, on-screen text, and Even's wrapper. Each assumption is a contract with an ID in
+[CONTRACTS.md](../CONTRACTS.md), which also says why afield needs it, what breaks and how to fix it.
+
+`afield doctor` checks all of them in about 2 s:
+- **static:** the flags in `--help`, and the names inside the claude binary
+- **live:** session files, transcripts, the sessions API (GET only), tmux, systemd, cgroups
+
+`--e2e` adds a throwaway session to prove links survive a resume and archiving works.
+
+Results compare against `contracts/snapshot.json`, so a change is reported as a diff, e.g.
+`keys: +remoteSessionId -bridgeSessionId`, not just as pass or fail. The supervisor runs the
+same checks on its own after every version change, and pauses the risky actions while a critical
+one fails. `afield status` shows the last result.
+
+Before upgrading Claude Code, run `afield doctor --candidate ~/.local/share/claude/versions/<new>`.
+A broken contract is the playbook in CONTRACTS.md, step by step.
+
+## Verified behaviour
+
+Tested on CLI 2.1.319 and even-terminal 0.10.5. Each of these broke the setup once; the contract
+tests (CONTRACTS.md) now check the ones that can be checked:
+
+- Interactive `--resume --remote-control`, wrapped or not, keeps the session's existing link.
+- The server runs with `--no-create-session-in-dir`, because a server-owned session gets
+  reattached on restart, and that reattach rewrote the transcript from `ccr-tip.json`.
+- `--continue` forces single-session mode and auto-sends a prompt. Never use it.
+- There's no `--name` on resume: the phone title is the name, and the windows follow it.
+- A clean exit archives the chat. A machine shutdown archives every chat, and reopening un-archives it.
+  So archive sync only retires sessions that are **running**. To retire a session while the machine
+  is down, type `/afield-retire` in the chat.
+- When the Even server restarts, every wrapper exits. Sessions record their Even instance and
+  are reopened when it changes.
+- Even Terminal runs fine without a terminal (tested 2026-11-09 under plain systemd on a second
+  port: it listened on localhost and Tailscale).
+- "This folder is already served…" is a lease that clears after a few minutes.
+- A revived old chat may deliver a phone message that was queued while it was disconnected.
+- A phone-started chat's record (`GET /v1/sessions/<link>`, `environment_id`) names the server
+  process that created it, and stays that way after the chat moves into a window. While that server
+  runs, each phone message for the chat starts a server copy, even with the window connected
+  (2026-11-15: 7 times in one chat, and two copies edited the same files). The server copy also
+  rebuilds the local transcript from the cloud, which drops the window's latest turns. After the
+  server restarts (new environment), messages reach the window: 19 of 19 takeovers since
+  2026-11-09 happened while the creating server was still running.

@@ -16,7 +16,7 @@ WorkingDirectory=%h/afield
 # restart and that rewrote a converted session's transcript, so every chat is a phone-started
 # one that the supervisor converts. After switching modes the server may report "folder already
 # served" until the old session's lease expires; Restart= retries until then.
-# --no-create-session-in-dir: see README "Verified behaviour". contract: CLI-2
+# --no-create-session-in-dir: see docs/how-it-works.md "Verified behaviour". contract: CLI-2
 ExecStart=/usr/bin/env claude remote-control --no-create-session-in-dir
 Restart=always
 RestartSec=10

@@ -1003,18 +1003,18 @@ class Memory(unittest.TestCase):
 
 
 class GlassesList(unittest.TestCase):
-    # 2026-11-10: the glasses listed every project's sessions, afield's under "claude-rc-eb".
+    # 2026-11-10: the glasses listed every project's sessions, afield's under "afield-eb".
     REGISTRY = {
-        "a": {"uuid": "a", "state": "open", "title": "Site redesign", "name": "claude-rc-eb"},
-        "b": {"uuid": "b", "state": "open", "name": "claude-rc-32"},
+        "a": {"uuid": "a", "state": "open", "title": "Site redesign", "name": "afield-eb"},
+        "b": {"uuid": "b", "state": "open", "name": "afield-32"},
         "c": {"uuid": "c", "state": "forgotten"},
     }
 
     def test_only_open_sessions_under_their_phone_titles(self):
-        upstream = [{"id": "x", "title": "other project"}, {"id": "a", "title": "claude-rc-eb", "status": "idle"},
-                    {"id": "c", "title": "retired"}, {"id": "b", "title": "claude-rc-32"}]
+        upstream = [{"id": "x", "title": "other project"}, {"id": "a", "title": "afield-eb", "status": "idle"},
+                    {"id": "c", "title": "retired"}, {"id": "b", "title": "afield-32"}]
         got = rc.glasses_sessions(upstream, self.REGISTRY, 10)
-        self.assertEqual([(s["id"], s["title"]) for s in got], [("a", "Site redesign"), ("b", "claude-rc-32")])
+        self.assertEqual([(s["id"], s["title"]) for s in got], [("a", "Site redesign"), ("b", "afield-32")])
         self.assertEqual(got[0]["status"], "idle")  # everything else Even sent is kept
 
     def test_the_glasses_limit_is_kept(self):
