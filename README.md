@@ -40,6 +40,23 @@ every 5 seconds:
 
 You type wherever is handy, and the other two follow.
 
+## Everything stays on one machine
+
+Every chat runs on your own machine, whichever device you type on. The phone and the glasses
+only send your messages and show the replies. The work itself happens in one place:
+
+- **Your files and knowledge base:** repos, notes and documents are read and edited where they
+  are. Nothing is copied to a cloud sandbox or synced between devices.
+- **Your MCP servers and tools:** the same servers, CLIs and scripts serve every chat, whether it
+  started on the phone, the glasses or the terminal.
+- **Your credentials:** API keys, SSH keys, cloud profiles and CLI logins stay on that machine.
+  They are never set up a second time on a phone or a laptop.
+- **Your Claude Code setup:** every chat shares the same `CLAUDE.md`, memory, skills, hooks and
+  settings.
+
+A chat you start on your phone can therefore do anything a terminal chat can, with the same
+access, and it never spreads your data or secrets to another device.
+
 ## Quick start
 
 Needs Linux with systemd user services, tmux, Python 3.10+, and Claude Code signed in with a plan

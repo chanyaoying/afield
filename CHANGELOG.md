@@ -4,6 +4,13 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.2.0 (2026-12-02)
+
+- Changed: the README is a short overview, with the details in `docs/`: a new step-by-step
+  [installation guide](docs/install.md), [commands](docs/commands.md),
+  [configuration](docs/configuration.md) and [how it works](docs/how-it-works.md). The
+  repository layout moved to CONTRIBUTING.md.
+
 - Changed: Even Terminal 0.10.x is the supported version for the glasses. Even Terminal 0.20
   redesigned how wrapped terminals attach and how sessions are listed, which afield's glasses
   support is built on. `install.sh` now refuses other versions (with the command to install
