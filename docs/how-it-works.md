@@ -60,6 +60,25 @@ started as plain `claude --resume <uuid> --remote-control`.
   prints the full auth token and a pairing QR code, so stdout is discarded; the log is
   `~/.even-terminal/logs/even-terminal.log`, and `even-terminal config` shows pairing details.
 
+## Networking
+
+The phone and the glasses reach the machine in two different ways.
+
+- **Phone (Claude app):** each session's `--remote-control` connects *out* to Anthropic, and the
+  Claude app connects to Anthropic as well. Nothing on the machine listens for it, so it works
+  from any network, with no open ports, port forwarding or VPN.
+- **Glasses (Even app):** the glasses pair with the Even app on your phone, and the app connects
+  *directly* to the machine over HTTP, with Even's pairing token. So the phone must be able to
+  reach the machine, for example on the same Tailscale network or LAN. Even's `network` setting
+  in `~/.even-terminal/config.json` (`tailscale`, `lan` or an interface) picks the address.
+
+With `glasses_only_afield` on (the default), Even itself listens only on `127.0.0.1:<even_port>`,
+and `afield-even-proxy.service` listens on the address Even would have taken, on the same port.
+The proxy passes on only token-checked `/api/` requests (see
+[The glasses' session list](configuration.md#the-glasses-session-list)). Keep that address off
+the public internet: a private network such as Tailscale is the intended setup. See also
+[SECURITY.md](../SECURITY.md).
+
 ## Files
 
 | Path | What |
