@@ -13,9 +13,8 @@ desk and pick the work up wherever you are.
 
 ## Who this is for
 
-You run Claude Code on an always-on Linux machine, such as a homelab box or a home server, and
-want to pick up the *same* conversations from your desk, your phone or smart glasses. afield is
-a single-user, personal setup.
+You run multiple Claude Code session from your desk, phone or smart glasses. You want all your sessions to work on the same files and work off the same MCP servers and knowledge bases. afield is
+a single-user, personal setup. Have it on a VPS, or an always-on homelab server.
 
 ## The problem it solves
 
