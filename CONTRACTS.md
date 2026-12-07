@@ -255,7 +255,8 @@ uses it to ignore stale files whose PID was reused.
 
 **Assumption:** a Claude Code background session (run by `claude daemon`; a chat branched off
 with a slash command can start as one) has `"kind": "bg"` in its session file, where windows
-have `"interactive"`. `claude stop <id>` stops one and keeps its conversation; `claude rm <id>`
+have `"interactive"`. The daemon can be started by a chat in a window, so `kind` decides before
+the process tree does. `claude stop <id>` stops one and keeps its conversation; `claude rm <id>`
 removes it from the list (without that, `claude --resume` of it is refused).
 Why afield cares: such a chat runs outside afield's windows, so it is not on the glasses or in
 the terminal. `classify()` calls it `daemon`, and the supervisor moves it into a window once it
@@ -263,7 +264,7 @@ is idle, like a phone chat: `stop_process()` stops and removes it, then the wind
 its phone link. Before this (2026-11-25) a branched chat was "open elsewhere" for 42 h and its
 missing bridge-session line failed TRANS-2, which paused afield.
 **If it breaks:** background sessions are left where they are ("open elsewhere"); nothing else.
-**Not critical:** a failure is reported but pauses nothing. A new `kind` value shows as changed.
+**Not critical:** a failure is reported but pauses nothing. A `kind` other than these two shows as changed.
 **Check:** `check_background_sessions` (both `--help` texts, and the kinds seen).
 
 ### TRANS-1

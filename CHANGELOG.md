@@ -4,6 +4,11 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Fixed: a background session whose daemon was started from a chat in a window was taken to have a
+  window of its own. It was never moved into one, and TRANS-2 failed, which paused afield.
+- `afield doctor` no longer reports SESS-1 or SESS-3 as changed just because a background session
+  is running.
+
 - `adopt_ignore_dirs`: folders whose glasses chats afield leaves alone, e.g. a second Even
   Terminal you are trying out.
 

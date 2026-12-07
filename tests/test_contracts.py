@@ -272,6 +272,15 @@ class BackgroundSessionCheck(unittest.TestCase):
         self.assertIn("claude stop", r["detail"][0])
         self.assertEqual(c.blocking([r]), [])
 
+    def test_only_an_unknown_kind_is_remembered(self):
+        folder = tempfile.mkdtemp()
+        for n, kind in enumerate(("interactive", "bg", "swarm")):
+            with open(os.path.join(folder, f"{n}.json"), "w") as fh:
+                json.dump({"pid": os.getpid(), "procStart": own_proc_start(), "kind": kind}, fh)
+        with Patched(SESSIONS_DIR=folder):
+            r = c.check_background_sessions(self.ctx("Usage: claude stop <id>\n  Stop a background session."))
+        self.assertEqual(r["observed"], {"new_kinds": ["swarm"]})
+
 
 class RetireNoteChecks(unittest.TestCase):
     def test_summary_flags(self):

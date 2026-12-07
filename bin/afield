@@ -413,14 +413,16 @@ def should_adopt(t, now, since, tracked, live, min_idle, ignored=()):
 def classify(ancestors, panes, cgroup, kind=None):
     """ancestors: the pid and its parents; panes: {pane pid: @afield_uuid or ""}; kind: the session
     file's kind. "daemon" is a Claude Code background session (`kind: "bg"`, run by `claude daemon`,
-    e.g. a chat branched off with a slash command): it is moved into a window like a phone chat."""
+    e.g. a chat branched off with a slash command): it is moved into a window like a phone chat.
+    That comes first: the daemon can be started by a chat in a window, which makes that window an
+    ancestor of every background session, though none of them has it to itself."""
+    if kind == "bg":  # contract: SESS-3
+        return "daemon"
     for pid in ancestors:
         if pid in panes:
             return "tmux" if panes[pid] else "external"
     if SERVER_UNIT in cgroup:  # contract: PROC-1
         return "server"
-    if kind == "bg":  # contract: SESS-3
-        return "daemon"
     return "external"
 
 

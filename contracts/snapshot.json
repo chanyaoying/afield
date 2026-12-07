@@ -298,15 +298,12 @@
     "startedAt",
     "status",
     "statusUpdatedAt",
-    "tmux",
     "updatedAt",
     "version"
    ]
   },
   "SESS-3": {
-   "kinds": [
-    "interactive"
-   ]
+   "new_kinds": []
   },
   "TMUX-1": {
    "version": "tmux 3.6"
@@ -344,7 +341,7 @@
   }
  },
  "versions": {
-  "claude": "2.1.334",
+  "claude": "2.1.337",
   "even-terminal": "0.10.5",
   "tmux": "3.6"
  }

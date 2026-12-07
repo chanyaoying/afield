@@ -242,6 +242,8 @@ class Host(unittest.TestCase):
     def test_old_background_session_by_cgroup(self):
         # a Claude Code background session (claude daemon), e.g. a chat branched with a slash command
         self.assertEqual(rc.classify([300, 1], self.PANES, "0::/x/tmux-spawn-1.scope", "bg"), "daemon")
+        # a daemon started by a chat in a window: that window is not the background session's
+        self.assertEqual(rc.classify([300, 150, 100, 1], self.PANES, "", "bg"), "daemon")
         self.assertEqual(rc.classify([300, 1], self.PANES, "0::/x/tmux-spawn-1.scope", "interactive"), "external")
 
 

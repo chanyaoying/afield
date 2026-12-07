@@ -428,9 +428,10 @@ def check_session_files(ctx):
     unknown = sorted(statuses - KNOWN_STATUSES)
     detail = problems + [f"new status value {v!r} (afield acts only on 'idle')" for v in unknown]
     # bridgeSessionId is checked above; a session without a phone link (a glasses turn, a plain
-    # `claude`) has none, so it is not compared with the snapshot (it flickered "changed").
+    # `claude`) has none, so it is not compared with the snapshot (it flickered "changed"). Nor is
+    # "tmux", which afield does not read and a background session does not have.
     return result("SESS-1", FAIL if problems else CHANGED if unknown else OK, detail,
-                  {"keys": sorted(keys - {"bridgeSessionId"})})
+                  {"keys": sorted(keys - {"bridgeSessionId", "tmux"})})
 
 
 @contract("SESS-2", "live", "procStart in a session file is field 22 (starttime) of /proc/<pid>/stat",
@@ -460,6 +461,9 @@ def tracked_live(ctx):
             if e.get("state") == "open" and e.get("link") and u in live and u in windowed]
 
 
+KNOWN_KINDS = {"interactive", "bg"}
+
+
 @contract("SESS-3", "live", "a Claude Code background session's file has kind \"bg\"; `claude stop` and `claude rm` "
           "stop and remove one", ["classify", "stop_process"], critical=False)
 def check_background_sessions(ctx):
@@ -469,8 +473,10 @@ def check_background_sessions(ctx):
         text = ctx.help(sub)
         if f"claude {sub} <id>" not in text or words not in text:
             problems.append(f"`claude {sub} --help` no longer reads 'claude {sub} <id>' ... '{words}'")
-    kinds = sorted({str(r.get("kind")) for _p, r in session_files(ctx.rc)})  # a new kind shows as "changed"
-    return result("SESS-3", FAIL if problems else OK, problems, {"kinds": kinds})
+    # Only a kind afield does not know shows as "changed": whether a background session happens to be
+    # running says nothing about Claude Code.
+    kinds = sorted({str(r.get("kind")) for _p, r in session_files(ctx.rc)} - KNOWN_KINDS)
+    return result("SESS-3", FAIL if problems else OK, problems, {"new_kinds": kinds})
 
 
 @contract("TRANS-1", "live", "a transcript lives at projects/<cwd, non-alphanumerics as '-'>/<uuid>.jsonl",
