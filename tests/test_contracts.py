@@ -83,6 +83,12 @@ class Helpers(unittest.TestCase):
         found = c.scan_file(fh.name, ["bridgeSessionId", "procStart"], chunk=16)
         self.assertEqual(found, {"bridgeSessionId"})
 
+    def test_scan_file_finds_text_kept_as_utf16(self):
+        with tempfile.NamedTemporaryFile(delete=False) as fh:
+            fh.write(b"x" * 13 + "❯ standing down".encode("utf-16-le") + b"y" * 40)
+        found = c.scan_file(fh.name, ["❯", "standing down", "procStart"], chunk=16)
+        self.assertEqual(found, {"❯", "standing down"})
+
     def test_type_problems(self):
         spec = {"pid": int, "cwd": str, "at": (int, float)}
         self.assertEqual(c.type_problems({"pid": 1, "cwd": "/", "at": 1.5}, spec), [])
@@ -220,13 +226,10 @@ class StaticChecks(unittest.TestCase):
     def test_env_setup_text(self):
         good = self.ctx(extra=" ".join(c.ENV_SETUP_TEXT).encode())
         self.assertEqual(c.check_env_setup_text(good)["status"], c.OK)
-        # Claude Code reorders the options: "Don't show again" is no longer two Downs from "Yes".
-        reordered = [t for t in c.ENV_SETUP_TEXT if not t.startswith("[")] + [
-            '[{label:"Yes",value:"accept"},{label:"Don\'t show again",value:"dismiss"},'
-            '{label:"Not now",value:"later"}]']
-        r = c.check_env_setup_text(self.ctx(extra=" ".join(reordered).encode()))
+        reworded = [t for t in c.ENV_SETUP_TEXT if t != "Don't show again"] + ["Never ask again"]
+        r = c.check_env_setup_text(self.ctx(extra=" ".join(reworded).encode()))
         self.assertEqual(r["status"], c.FAIL)
-        self.assertIn("Not now", r["detail"][0])
+        self.assertIn("show again", r["detail"][0])
         self.assertEqual(c.blocking([r]), [])  # reported, but nothing else pauses
 
 

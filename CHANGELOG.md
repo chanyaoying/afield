@@ -4,6 +4,9 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Fixed: with Claude Code 2.1.339, SCREEN-1 and SCREEN-2 failed although the screens had not changed,
+  which paused afield. The new build stores its text differently.
+
 - Fixed: a background session whose daemon was started from a chat in a window was taken to have a
   window of its own. It was never moved into one, and TRANS-2 failed, which paused afield.
 - `afield doctor` no longer reports SESS-1 or SESS-3 as changed just because a background session

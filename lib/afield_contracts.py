@@ -54,10 +54,11 @@ def help_flags(text):
 
 
 def scan_file(path, needles, chunk=8 << 20):
-    """Which of `needles` (str) occur in the file. Reads in chunks, so a 300 MB binary never sits
-    in memory at once; chunks overlap so a needle split across a boundary is still found."""
-    wanted = {n: n.encode() for n in needles}
-    found, keep = set(), max((len(b) for b in wanted.values()), default=1) - 1
+    """Which of `needles` (str) occur in the file, as UTF-8 or UTF-16 (the claude binary keeps
+    some of its text only as UTF-16, e.g. "❯" since 2.1.339). Reads in chunks, so a 300 MB binary
+    never sits in memory at once; chunks overlap so a needle split across a boundary is still found."""
+    wanted = {n: (n.encode(), n.encode("utf-16-le")) for n in needles}
+    found, keep = set(), max((len(b) for forms in wanted.values() for b in forms), default=1) - 1
     tail = b""
     with open(path, "rb") as fh:
         while wanted.keys() - found:
@@ -65,8 +66,8 @@ def scan_file(path, needles, chunk=8 << 20):
             if not block:
                 break
             window = tail + block
-            for name, raw in wanted.items():
-                if name not in found and raw in window:
+            for name, forms in wanted.items():
+                if name not in found and any(raw in window for raw in forms):
                     found.add(name)
             tail = window[-keep:] if keep else b""
     return found
@@ -306,7 +307,8 @@ def check_binary_names(ctx):
 
 
 SCREEN_TEXT = ["Yes, I trust this folder", "Accessing workspace:", "standing down",
-               "remote-control is active", "❯", "esc to interrupt"]
+               "remote-control is active", "❯",
+               "to interrupt"]  # the footer "esc to interrupt": the binary joins it from parts
 
 
 @contract("SCREEN-1", "static", "the TUI still shows the text afield looks for on screen",
@@ -318,13 +320,13 @@ def check_screen_text(ctx):
                   [f"{n!r} no longer appears in the claude binary" for n in missing], {"found": sorted(found)})
 
 
+# Only the words: since 2.1.339 the binary no longer holds the option list as source, so their order
+# cannot be read from it. env_setup_prompt() checks the order on screen before any key is pressed.
 ENV_SETUP_TEXT = ["Teach auto mode about your environment?", "Esc to cancel", "Also scan shell history",
-                  # the options, in the order afield walks them, and what each one does
-                  '[{label:"Yes",value:"accept"},{label:"Not now",value:"later"},'
-                  '{label:"Don\'t show again",value:"dismiss"}]']
+                  "Not now", "Don't show again"]
 
 
-@contract("SCREEN-2", "static", "the auto mode setup pop-up still reads and orders its options as afield expects",
+@contract("SCREEN-2", "static", "the auto mode setup pop-up still reads as afield expects",
           ["env_setup_prompt", "dismiss_env_setup"], critical=False)
 def check_env_setup_text(ctx):
     # Not critical: afield only presses keys on an exact match, so a reworded pop-up is left alone

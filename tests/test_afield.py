@@ -1115,6 +1115,13 @@ class EnvSetupPopup(unittest.TestCase):
         self.assertEqual(rc.env_setup_prompt(WIZARD_TOGGLES), "wizard")
         self.assertEqual(rc.env_setup_prompt(WIZARD_ARROWS), "wizard")
 
+    def test_a_pop_up_with_reordered_options_is_not_recognised(self):
+        # the only guard on the order: the SCREEN-2 check cannot read it from the binary
+        swapped = OFFER.replace("2. Not now", "2. @").replace("3. Don't show again", "3. Not now") \
+                       .replace("2. @", "2. Don't show again")
+        self.assertNotEqual(swapped, OFFER)
+        self.assertIsNone(rc.env_setup_prompt(swapped))
+
     def test_a_chat_quoting_the_pop_up_is_left_alone(self):
         self.assertIsNone(rc.env_setup_prompt(QUOTED))
         self.assertIsNone(rc.env_setup_prompt("❯ \n  ⏵⏵ auto mode on\n"))

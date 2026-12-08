@@ -265,18 +265,19 @@
    "found": [
     "Accessing workspace:",
     "Yes, I trust this folder",
-    "esc to interrupt",
     "remote-control is active",
     "standing down",
+    "to interrupt",
     "\u276f"
    ]
   },
   "SCREEN-2": {
    "found": [
     "Also scan shell history",
+    "Don't show again",
     "Esc to cancel",
-    "Teach auto mode about your environment?",
-    "[{label:\"Yes\",value:\"accept\"},{label:\"Not now\",value:\"later\"},{label:\"Don't show again\",value:\"dismiss\"}]"
+    "Not now",
+    "Teach auto mode about your environment?"
    ]
   },
   "SESS-1": {
@@ -341,7 +342,7 @@
   }
  },
  "versions": {
-  "claude": "2.1.337",
+  "claude": "2.1.339",
   "even-terminal": "0.10.5",
   "tmux": "3.6"
  }

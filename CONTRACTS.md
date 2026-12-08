@@ -199,7 +199,8 @@ new shape: run it with `--candidate`.
 
 **If it breaks:** new windows in `~` wait at the trust prompt, a stood-down window stays
 disconnected from the phone, or a stood-down window finishes its reply alongside the server copy.
-**Check:** `check_screen_text`.
+**Check:** `check_screen_text`: the words are in the claude binary, as UTF-8 or UTF-16. For "esc to
+interrupt" it looks for "to interrupt", because the binary joins the footer from parts (2.1.339).
 
 ### SCREEN-2
 
@@ -217,11 +218,12 @@ reaches the chat (2026-11-19, five windows). `env_setup_prompt()` recognises the
 whole lines at the bottom of the screen; `dismiss_env_setup()` presses Down until `❯` is on
 "Don't show again" (at most three times), and only then presses Enter (otherwise Esc). The setup screen gets Esc.
 **If it breaks:** a reworded pop-up is no longer recognised and stays open, so glasses messages
-are lost again; a reordered one gets Esc instead of "Don't show again" and comes back weekly.
+are lost again; a reordered one is not recognised either, with the same result.
 **Not critical:** a failure is reported but pauses nothing, since afield presses keys only on an
 exact match.
-**Check:** `check_env_setup_text`. It also matches the options' labels and values in the binary,
-so a reorder fails.
+**Check:** `check_env_setup_text`: the title, footer and option labels are in the binary. It cannot
+see their order (since 2.1.339 the binary no longer holds the option list as source), so a reordered
+pop-up passes the check; `env_setup_prompt()` then does not recognise it and presses nothing.
 
 ## Session files (`~/.claude/sessions/<pid>.json`)
 
