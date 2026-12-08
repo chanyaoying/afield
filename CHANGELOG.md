@@ -4,16 +4,22 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.0 (2026-12-08)
+
 - Fixed: with Claude Code 2.1.339, SCREEN-1 and SCREEN-2 failed although the screens had not changed,
-  which paused afield. The new build stores its text differently.
+  which paused moving, adopting, archive sync and link writes. The new build stores its text
+  differently.
 
 - Fixed: a background session whose daemon was started from a chat in a window was taken to have a
   window of its own. It was never moved into one, and TRANS-2 failed, which paused afield.
-- `afield doctor` no longer reports SESS-1 or SESS-3 as changed just because a background session
-  is running.
+  `afield doctor` also no longer reports SESS-1 or SESS-3 as changed just because a background
+  session is running.
 
-- `adopt_ignore_dirs`: folders whose glasses chats afield leaves alone, e.g. a second Even
-  Terminal you are trying out.
+- Added: setting `adopt_ignore_dirs`, folders whose glasses chats afield leaves alone, e.g. a
+  second Even Terminal you are trying out.
+
+- Docs: a [Networking](docs/how-it-works.md#networking) section on how the phone and the glasses
+  reach the machine.
 
 ## v0.2.0 (2026-12-02)
 
