@@ -140,7 +140,7 @@ lines. Steps 7 to 9 keep running.
 | state | meaning |
 |---|---|
 | `open` | should be running; the supervisor keeps it up |
-| `closed` | you exited it (it stopped while its host was unchanged); not reopened |
+| `closed` | you exited it (it ran, then stopped while its host was unchanged); not reopened. A window that died before the session ever ran is a failed start and is retried |
 | `failed` | 3 launch attempts failed; `afield reopen` |
 | `forgotten` | a marker, kept so the session is never re-adopted; `--revive` brings it back |
 

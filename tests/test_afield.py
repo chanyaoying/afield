@@ -7,6 +7,7 @@ import subprocess
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 os.environ["AFIELD_CONFIG"] = os.path.join(tempfile.mkdtemp(), "none.json")  # the defaults, not yours
 
@@ -62,6 +63,20 @@ class Decide(unittest.TestCase):
 
     def test_session_that_died_right_after_launch_is_retried_not_closed(self):
         self.assertEqual(self.d(entry(absent=1, launched_at=NOW - 20)), "reopen")
+
+    def test_window_that_died_before_the_session_ever_ran_is_retried_not_closed(self):
+        # 2026-12-12, the torrent chat: Even refused the wrapper ("in use elsewhere"), the window
+        # exited at once, and a minute later afield took that for you closing the chat.
+        dead_start = entry(absent=1, launched_at=NOW - 120, came_up=False)
+        self.assertEqual(self.d(dead_start), "reopen")
+        self.assertEqual(self.d(entry(absent=0, launched_at=NOW - 120, came_up=False)), "reopen")
+
+    def test_session_that_ran_and_was_exited_is_still_closed(self):
+        # The fix must not make /exit undoable: it ran, so a missing window is you closing it.
+        self.assertEqual(self.d(entry(absent=1, launched_at=NOW - 120, came_up=True)), "closed")
+
+    def test_entries_from_before_came_up_existed_behave_as_before(self):
+        self.assertEqual(self.d(entry(absent=1, launched_at=NOW - 120)), "closed")
 
     def test_old_background_session_is_moved_to_tmux(self):
         self.assertEqual(self.d(entry(host="daemon", invocation="d0")), "reopen")
@@ -772,6 +787,38 @@ class EvenOptional(unittest.TestCase):
     def test_wrapped_session_is_reopened_once_even_is_removed(self):
         invs = dict(server="s1", tmux="t1", even=None, even_expected=False)
         self.assertEqual(rc.decide(self.wrapped_entry(), set(), invs, False, now=1000), "reopen")
+
+
+class DiedBeforeItRan(unittest.TestCase):
+    """The whole sequence behind the 2026-12-12 torrent chat, with launch and record_live for real."""
+
+    def launch(self, e, wrapped):
+        with mock.patch.object(rc, "keep_link"), mock.patch.object(rc, "tmux_panes", return_value=[]), \
+                mock.patch.object(rc, "close_window"), mock.patch.object(rc, "even_up", return_value=True), \
+                mock.patch.object(rc, "log"), \
+                mock.patch.object(rc, "tmux", return_value=mock.Mock(stdout="@9\n", stderr="")):
+            self.assertTrue(rc.launch(e, wrapped, {"tmux": "t1", "even": "e1"}))
+
+    def test_launch_says_it_has_not_run_yet_and_seeing_it_run_clears_that(self):
+        e = entry(cwd=rc.SERVED_DIR, name="n", uuid="u1")
+        self.launch(e, True)
+        self.assertIs(e["came_up"], False)
+        proc = dict(host="tmux", cwd=rc.SERVED_DIR, uuid="u1", name="n", link=None, status="idle")
+        with mock.patch.object(rc, "has_conversation", return_value=True):
+            rc.record_live({"u1": e}, [proc], {"tmux": "t1", "even": "e1"})
+        self.assertIs(e["came_up"], True)
+
+    def test_a_chat_whose_windows_keep_dying_is_never_taken_for_closed(self):
+        e = entry(cwd=rc.SERVED_DIR, name="n", uuid="u1", attempts=0)
+        now = 1_000_000
+        for _ in range(rc.MAX_ATTEMPTS):
+            self.launch(e, True)
+            for age in (10, 120, 3600):  # inside the grace, just after it, much later
+                e["launched_at"] = now - age
+                for absent in (0, 1, 2):
+                    e["absent"] = absent
+                    self.assertEqual(rc.decide(e, set(), {"tmux": "t1", "even": "e1"}, False, now), "reopen")
+
 
 
 class Rewrap(unittest.TestCase):

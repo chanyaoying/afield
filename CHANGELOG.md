@@ -4,6 +4,13 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.1 (2026-12-12)
+
+- Fixed: a chat whose window died before the chat ever ran (for example when Even Terminal refused
+  the wrapper with "in use elsewhere") was taken for one you had closed, and was never reopened.
+  It is now retried, the last attempt without the wrapper, and marked `failed` only after that. A
+  chat you exit yourself is still `closed`.
+
 ## v0.3.0 (2026-12-08)
 
 - Fixed: with Claude Code 2.1.339, SCREEN-1 and SCREEN-2 failed although the screens had not changed,
