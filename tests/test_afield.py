@@ -519,6 +519,8 @@ class OneCopyPerSession(unittest.TestCase):
             slice_memory=lambda: 0,
             sync_windows=lambda reg, panes: None,
             log=lambda msg: self.calls.append(("log", msg)),
+            # the same call on either platform: the test is about the supervisor's decision
+            service_control=lambda action, unit: self.fake_run(["systemctl", "--user", action, unit]) and True,
         )
         self.saved_attrs = {k: getattr(rc, k) for k in fakes}
         for k, v in fakes.items():
