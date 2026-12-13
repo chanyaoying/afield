@@ -22,6 +22,19 @@ jobs:
       - run: python3 -I tests/test_contracts.py
       - run: bash -n install.sh && bash -n uninstall.sh
 
+  unit-macos:
+    # macOS port (branch macos-port): shows which tests the Linux-only code breaks. Not required yet.
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python3 -I tests/test_afield.py
+      - run: python3 -I tests/test_contracts.py
+      - run: brew install tmux && tmux -V
+
   contracts-latest-claude-code:
     # Static checks only (flags in --help, names in the binary, on-screen text): no login needed.
     # A failure here means the newest Claude Code changed something afield relies on.
