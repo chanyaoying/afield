@@ -843,8 +843,8 @@ class ProcessHelpers(unittest.TestCase):
 
     def both(self, check):
         check()
-        with mock.patch.object(rc, "ON_LINUX", not rc.ON_LINUX):  # the other platform's path
-            if rc.ON_LINUX or shutil.which("ps"):
+        if rc.ON_LINUX and shutil.which("ps"):  # Linux can also try the ps path; a Mac has no /proc
+            with mock.patch.object(rc, "ON_LINUX", False):
                 check()
 
     def test_parent_of_this_process(self):
