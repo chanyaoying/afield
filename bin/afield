@@ -794,10 +794,13 @@ def log(message):
 
 
 def unit_property(unit, prop):
-    out = subprocess.run(
-        ["systemctl", "--user", "show", unit, "-p", prop, "--value"],
-        capture_output=True, text=True,
-    )
+    try:
+        out = subprocess.run(
+            ["systemctl", "--user", "show", unit, "-p", prop, "--value"],
+            capture_output=True, text=True,
+        )
+    except OSError:  # no systemd (macOS)
+        return ""
     return out.stdout.strip()
 
 
@@ -820,7 +823,10 @@ def units_show(units, props):
     args = ["systemctl", "--user", "show", *units, "-p", "Id"]
     for prop in props:
         args += ["-p", prop]
-    return parse_show(subprocess.run(args, capture_output=True, text=True).stdout)
+    try:
+        return parse_show(subprocess.run(args, capture_output=True, text=True).stdout)
+    except OSError:  # no systemd (macOS)
+        return {}
 
 
 def even_expected(props=None):
@@ -976,8 +982,47 @@ def even_up():
         return False
 
 
+ON_LINUX = sys.platform.startswith("linux")  # /proc, cgroups and systemd; macOS gets ps and launchd
+
+
+def ps_value(pid, column):
+    """One column of `ps -p <pid>` (the way to ask on macOS), or None once the process has gone."""
+    try:
+        out = subprocess.run(["ps", "-o", f"{column}=", "-p", str(int(pid))],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return out or None
+
+
+def pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, TypeError, ValueError, OverflowError):
+        return isinstance(pid, int) and pid > 0  # exists, but is not ours to signal
+    return True
+
+
+def parent_pid(pid):
+    """The parent of a process, or None."""
+    if ON_LINUX:
+        try:
+            with open(f"/proc/{pid}/stat") as fh:
+                return int(fh.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return None
+    value = ps_value(pid, "ppid")
+    return int(value) if value and value.isdigit() else None
+
+
 def pid_is_current(pid, proc_start):
     """Session files outlive a kill -9, and PIDs get reused, so compare start times too."""
+    if not ON_LINUX:
+        # What Claude Code writes as procStart on macOS is not known yet (SESS-2 is skipped there),
+        # so a comparison could call every live session dead. Only the pid is checked.
+        return pid_alive(pid)
     try:
         with open(f"/proc/{pid}/stat") as fh:
             fields = fh.read().rsplit(")", 1)[1].split()
@@ -990,11 +1035,7 @@ def ancestors(pid, depth=6):
     chain = []
     while pid and pid > 1 and len(chain) < depth:
         chain.append(pid)
-        try:
-            with open(f"/proc/{pid}/stat") as fh:
-                pid = int(fh.read().rsplit(")", 1)[1].split()[1])
-        except (OSError, ValueError, IndexError):
-            break
+        pid = parent_pid(pid)
     return chain
 
 
@@ -1809,9 +1850,9 @@ def keep_link(entry):
 
 def wait_gone(pid, seconds=15):
     deadline = time.time() + seconds
-    while time.time() < deadline and os.path.exists(f"/proc/{pid}"):
+    while time.time() < deadline and pid_alive(pid):
         time.sleep(0.25)
-    return not os.path.exists(f"/proc/{pid}")
+    return not pid_alive(pid)
 
 
 def stop_process(proc):
@@ -2204,6 +2245,9 @@ def transcript_summaries(since):
 
 def rss_bytes(pid):
     """Resident memory of one process, or None once it has gone."""
+    if not ON_LINUX:
+        kib = ps_value(pid, "rss")
+        return int(kib) * 1024 if kib and kib.isdigit() else None
     try:
         with open(f"/proc/{pid}/status") as fh:
             for line in fh:

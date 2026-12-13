@@ -16,6 +16,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import urllib.error
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,8 @@ REGISTRY = {x["id"]: x for x in c.CONTRACTS}
 
 
 def own_proc_start():
+    if not sys.platform.startswith("linux"):
+        return "0"  # only the pid is compared there (SESS-2 is skipped)
     with open("/proc/self/stat") as fh:
         return fh.read().rsplit(")", 1)[1].split()[19]
 
@@ -344,6 +347,25 @@ class CredentialsOnlyWhenUsed(unittest.TestCase):
             self.assertEqual(c.check_credentials(c.Ctx(rc))["status"], c.FAIL)
 
 
+class NotOnLinux(unittest.TestCase):
+    """macOS has no systemd, cgroups or /proc: those checks say so instead of crashing or failing."""
+
+    def test_linux_only_checks_skip_with_a_reason(self):
+        with Patched(ON_LINUX=False):
+            for check in (c.check_systemd, c.check_server_cgroup, c.check_proc_start):
+                r = check(c.Ctx(rc))
+                self.assertEqual(r["status"], c.SKIP, check.__name__)
+                self.assertTrue(r["detail"], check.__name__)
+
+    def test_no_systemctl_does_not_crash_the_even_checks(self):
+        def missing(*args, **kw):
+            raise FileNotFoundError(2, "No such file or directory", "systemctl")
+        with Patched(ON_LINUX=False), mock.patch.object(rc.subprocess, "run", side_effect=missing):
+            self.assertEqual(rc.units_show(["x.service"], ["ActiveState"]), {})
+            self.assertEqual(rc.unit_property("x.service", "MainPID"), "")
+            self.assertIs(rc.even_expected(), False)
+
+
 class SessionChecks(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -387,6 +409,7 @@ class SessionChecks(unittest.TestCase):
         self.assertEqual(r["status"], c.CHANGED)
         self.assertIn("new status value 'thinking'", r["detail"][0])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "procStart is only compared on Linux")
     def test_wrong_proc_start_fails(self):
         r = self.run_check(c.check_proc_start, dict(self.good, procStart="1"))
         self.assertEqual(r["status"], c.FAIL)

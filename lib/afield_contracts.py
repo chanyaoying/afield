@@ -406,7 +406,7 @@ def session_files(rc):
                 record = json.load(fh)
         except (OSError, ValueError):
             continue
-        if isinstance(record.get("pid"), int) and os.path.exists(f"/proc/{record['pid']}"):
+        if isinstance(record.get("pid"), int) and rc.pid_alive(record["pid"]):
             out.append((path, record))
     return out
 
@@ -441,6 +441,9 @@ def check_session_files(ctx):
 @contract("SESS-2", "live", "procStart in a session file is field 22 (starttime) of /proc/<pid>/stat",
           ["pid_is_current", "live_processes"])
 def check_proc_start(ctx):
+    if not ctx.rc.ON_LINUX:
+        return result("SESS-2", SKIP, ["not checked on macOS yet: what procStart holds there is unknown "
+                                       "(only the pid is compared)"])
     files = session_files(ctx.rc)
     if not files:
         return result("SESS-2", SKIP, ["no running Claude Code session to look at"])
@@ -838,6 +841,8 @@ def check_tmux(ctx):
            "record_server_restarts"])
 def check_systemd(ctx):
     rc = ctx.rc
+    if not rc.ON_LINUX:
+        return result("SYSD-1", SKIP, ["systemd and cgroups are Linux only; the macOS launchd port is not done yet"])
     units = [rc.SERVER_UNIT, rc.TMUX_UNIT]
     shown = rc.units_show(units, ["ActiveState", "InvocationID", "UnitFileState", "NRestarts"])
     problems = [f"systemctl show gave nothing for {u}" for u in units if u not in shown]
@@ -859,6 +864,8 @@ def check_systemd(ctx):
 @contract("PROC-1", "live", "the server's children run in afield.service's cgroup", ["classify"])
 def check_server_cgroup(ctx):
     rc = ctx.rc
+    if not rc.ON_LINUX:
+        return result("PROC-1", SKIP, ["cgroups are Linux only; the macOS launchd port is not done yet"])
     pid = rc.units_show([rc.SERVER_UNIT], ["MainPID"]).get(rc.SERVER_UNIT, {}).get("MainPID", "0")
     if not pid.isdigit() or pid == "0":
         return result("PROC-1", SKIP, [f"{rc.SERVER_UNIT} is not running"])
