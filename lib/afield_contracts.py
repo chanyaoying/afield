@@ -1021,7 +1021,10 @@ def run(rc, levels=("static", "live"), claude=None, log=print):
         results += run_e2e(rc, log)
     compare_to_snapshot(results, load_snapshot())
     v = versions(rc, claude)
-    v["tmux"] = subprocess.run(["tmux", "-V"], capture_output=True, text=True).stdout.strip().replace("tmux ", "")
+    try:
+        v["tmux"] = subprocess.run(["tmux", "-V"], capture_output=True, text=True).stdout.strip().replace("tmux ", "")
+    except OSError:  # tmux is not installed: TMUX-1 says so
+        v["tmux"] = ""
     return results, v
 
 

@@ -381,6 +381,7 @@ class SessionChecks(unittest.TestCase):
         with Patched(SESSIONS_DIR=self.dir):
             return fn(c.Ctx(rc))
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "procStart is only compared on Linux")
     def test_good_session_file(self):
         self.assertEqual(self.run_check(c.check_session_files, self.good)["status"], c.OK)
         self.assertEqual(self.run_check(c.check_proc_start, self.good)["status"], c.OK)
@@ -652,7 +653,7 @@ class SystemdCheck(unittest.TestCase):
 
     def check(self, files=None, shown=None):
         files = dict(self.FILES, **(files or {}))
-        with Patched(slice_file=lambda name: files.get(name, ""), units_show=lambda u, p: shown or self.SHOWN,
+        with Patched(ON_LINUX=True, slice_file=lambda name: files.get(name, ""), units_show=lambda u, p: shown or self.SHOWN,
                      SERVER_UNIT="afield.service", TMUX_UNIT="afield-tmux.service"):
             return c.check_systemd(c.Ctx(rc))
 
