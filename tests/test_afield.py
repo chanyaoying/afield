@@ -865,11 +865,21 @@ class ProcessHelpers(unittest.TestCase):
         self.assertEqual(chain[0], os.getpid())
         self.assertEqual(chain[1], os.getppid())
 
-    def test_off_linux_only_the_pid_is_compared(self):
-        # What Claude writes as procStart on macOS is unknown: it must never make a live session look dead.
-        with mock.patch.object(rc, "ON_LINUX", False):
-            self.assertTrue(rc.pid_is_current(os.getpid(), "whatever-claude-writes"))
+    def test_macos_start_time_is_what_ps_prints_squeezed(self):
+        # Seen on a MacBook: session file procStart "Sun Dec 13 09:21:37 2026"; ps pads a one-digit day.
+        with mock.patch.object(rc, "ON_LINUX", False), \
+                mock.patch.object(rc, "ps_value", return_value="Thu Dec  3 09:21:37 2026"):
+            self.assertEqual(rc.proc_start(1), "Thu Dec 3 09:21:37 2026")
+            self.assertTrue(rc.pid_is_current(1, "Thu Dec 3 09:21:37 2026"))
+            self.assertTrue(rc.pid_is_current(1, "Thu Dec  3 09:21:37 2026"))
+            self.assertTrue(rc.pid_is_current(1, None))
+            self.assertFalse(rc.pid_is_current(1, "Thu Dec 3 09:21:38 2026"))  # a reused pid
+        with mock.patch.object(rc, "ON_LINUX", False), mock.patch.object(rc, "ps_value", return_value=None):
             self.assertFalse(rc.pid_is_current(2**22 + 12345, None))
+
+    def test_this_process_start_time_is_current_on_this_platform(self):
+        self.assertTrue(rc.pid_is_current(os.getpid(), rc.proc_start(os.getpid())))
+        self.assertFalse(rc.pid_is_current(os.getpid(), "not a start time"))
 
 
 class Rewrap(unittest.TestCase):

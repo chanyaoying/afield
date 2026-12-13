@@ -438,16 +438,14 @@ def check_session_files(ctx):
                   {"keys": sorted(keys - {"bridgeSessionId", "tmux"})})
 
 
-@contract("SESS-2", "live", "procStart in a session file is field 22 (starttime) of /proc/<pid>/stat",
+@contract("SESS-2", "live", "procStart in a session file is the process's start time: field 22 of /proc/<pid>/stat "
+          "(Linux), `ps -o lstart` (macOS)",
           ["pid_is_current", "live_processes"])
 def check_proc_start(ctx):
-    if not ctx.rc.ON_LINUX:
-        return result("SESS-2", SKIP, ["not checked on macOS yet: what procStart holds there is unknown "
-                                       "(only the pid is compared)"])
     files = session_files(ctx.rc)
     if not files:
         return result("SESS-2", SKIP, ["no running Claude Code session to look at"])
-    bad = [f"{os.path.basename(p)}: procStart {r.get('procStart')!r} does not match /proc/{r['pid']}/stat"
+    bad = [f"{os.path.basename(p)}: procStart {r.get('procStart')!r} does not match the process's start time ({ctx.rc.proc_start(r['pid'])!r})"
            for p, r in files if not ctx.rc.pid_is_current(r["pid"], r.get("procStart"))]
     return result("SESS-2", FAIL if bad else OK, bad, None)
 

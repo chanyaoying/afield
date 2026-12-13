@@ -1017,18 +1017,28 @@ def parent_pid(pid):
     return int(value) if value and value.isdigit() else None
 
 
-def pid_is_current(pid, proc_start):
+def proc_start(pid):
+    """When the process started, as Claude Code writes it into its session file as procStart:
+    field 22 of /proc/<pid>/stat on Linux, `ps -o lstart` ("Sun Dec 13 09:21:37 2026") on macOS.
+    None once the process has gone."""
+    if ON_LINUX:
+        try:
+            with open(f"/proc/{pid}/stat") as fh:
+                return fh.read().rsplit(")", 1)[1].split()[19]
+        except (OSError, IndexError):
+            return None
+    value = ps_value(pid, "lstart")
+    return " ".join(value.split()) if value else None  # ps pads a one-digit day with a space
+
+
+def pid_is_current(pid, start):
     """Session files outlive a kill -9, and PIDs get reused, so compare start times too."""
-    if not ON_LINUX:
-        # What Claude Code writes as procStart on macOS is not known yet (SESS-2 is skipped there),
-        # so a comparison could call every live session dead. Only the pid is checked.
-        return pid_alive(pid)
-    try:
-        with open(f"/proc/{pid}/stat") as fh:
-            fields = fh.read().rsplit(")", 1)[1].split()
-    except OSError:
+    current = proc_start(pid)
+    if current is None:
         return False
-    return proc_start in (None, fields[19])  # contract: SESS-2
+    if start is not None and not ON_LINUX and isinstance(start, str):
+        start = " ".join(start.split())
+    return start in (None, current)  # contract: SESS-2
 
 
 def ancestors(pid, depth=6):
