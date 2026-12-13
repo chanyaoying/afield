@@ -352,12 +352,50 @@ class CredentialsOnlyWhenUsed(unittest.TestCase):
 class NotOnLinux(unittest.TestCase):
     """macOS has no systemd, cgroups or /proc: those checks say so instead of crashing or failing."""
 
-    def test_linux_only_checks_skip_with_a_reason(self):
-        with Patched(ON_LINUX=False):
-            for check in (c.check_systemd, c.check_server_cgroup):
-                r = check(c.Ctx(rc))
-                self.assertEqual(r["status"], c.SKIP, check.__name__)
-                self.assertTrue(r["detail"], check.__name__)
+    def run_here(self, on_linux):
+        with Patched(ON_LINUX=on_linux, SESSIONS_DIR=tempfile.mkdtemp()):
+            results, _v = c.run(rc, ("live",))
+        return {r["id"]: r for r in results}
+
+    def test_linux_only_contracts_are_not_applicable_on_macos(self):
+        results = self.run_here(False)
+        for cid in ("SYSD-1", "PROC-1"):
+            self.assertTrue(results[cid].get("na"), cid)
+            self.assertEqual(results[cid]["status"], c.SKIP)
+            self.assertIn("does not apply on macOS", results[cid]["detail"][0])
+
+    def test_a_check_for_another_platform_is_not_run(self):
+        calls = []
+        saved = list(c.CONTRACTS)
+        c.CONTRACTS[:] = [dict(id="M-1", level="live", title="t", used_by=[], critical=True,
+                               platforms=("macos",), fn=lambda ctx: calls.append(1))]
+        try:
+            with Patched(ON_LINUX=True):
+                results, _v = c.run(rc, ("live",))
+        finally:
+            c.CONTRACTS[:] = saved
+        self.assertEqual(calls, [])
+        self.assertTrue(results[0]["na"])
+
+    def test_not_applicable_is_reported_apart_and_never_blocks_or_retries(self):
+        results = [c.not_applicable("SYSD-1", "macos"), c.result("X-1", c.OK)]
+        self.assertEqual(c.summary_counts(results)["na"], 1)
+        self.assertEqual(c.summary_counts(results)[c.SKIP], 0)
+        self.assertEqual(c.blocking(results), [])
+        text = c.format_report(results, {"claude": "1"})
+        self.assertIn("n/a      SYSD-1", text)
+        self.assertIn("1 n/a on this platform", text)
+        self.assertFalse(c.is_stale(dict(fingerprint="f", ran_at=0, results=results), "f", now=1000))
+
+    def test_every_contract_names_real_platforms_and_the_docs_list_them(self):
+        for entry in c.CONTRACTS:
+            self.assertTrue(entry["platforms"] and set(entry["platforms"]) <= set(c.PLATFORMS), entry["id"])
+        with open(os.path.join(repo, "CONTRACTS.md")) as fh:
+            text = fh.read()
+        for name, label in (("linux", "Linux only"), ("macos", "macOS only")):
+            only = sorted(e["id"] for e in c.CONTRACTS if e["platforms"] == (name,))
+            line = re.search(rf"^- {label}: (.*)$", text, re.M).group(1)
+            self.assertEqual([] if line == "none yet" else sorted(i.strip() for i in line.split(",")), only, label)
 
     def test_no_systemctl_does_not_crash_the_even_checks(self):
         def missing(*args, **kw):
