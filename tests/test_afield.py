@@ -5,6 +5,7 @@ import importlib.util
 import json
 import subprocess
 import os
+import shutil
 import tempfile
 import unittest
 from unittest import mock
@@ -819,6 +820,40 @@ class DiedBeforeItRan(unittest.TestCase):
                     e["absent"] = absent
                     self.assertEqual(rc.decide(e, set(), {"tmux": "t1", "even": "e1"}, False, now), "reopen")
 
+
+
+class ProcessHelpers(unittest.TestCase):
+    """The same answers from /proc (Linux) and from ps (macOS)."""
+
+    def both(self, check):
+        check()
+        with mock.patch.object(rc, "ON_LINUX", not rc.ON_LINUX):  # the other platform's path
+            if rc.ON_LINUX or shutil.which("ps"):
+                check()
+
+    def test_parent_of_this_process(self):
+        self.both(lambda: self.assertEqual(rc.parent_pid(os.getpid()), os.getppid()))
+
+    def test_unknown_process_has_no_parent_size_or_life(self):
+        gone = 2**22 + 12345
+        self.both(lambda: self.assertIsNone(rc.parent_pid(gone)))
+        self.both(lambda: self.assertIsNone(rc.rss_bytes(gone)))
+        self.both(lambda: self.assertFalse(rc.pid_alive(gone)))
+
+    def test_this_process_is_alive_and_has_a_size(self):
+        self.both(lambda: self.assertTrue(rc.pid_alive(os.getpid())))
+        self.both(lambda: self.assertGreater(rc.rss_bytes(os.getpid()), 0))
+
+    def test_ancestors_start_at_the_process_and_climb(self):
+        chain = rc.ancestors(os.getpid())
+        self.assertEqual(chain[0], os.getpid())
+        self.assertEqual(chain[1], os.getppid())
+
+    def test_off_linux_only_the_pid_is_compared(self):
+        # What Claude writes as procStart on macOS is unknown: it must never make a live session look dead.
+        with mock.patch.object(rc, "ON_LINUX", False):
+            self.assertTrue(rc.pid_is_current(os.getpid(), "whatever-claude-writes"))
+            self.assertFalse(rc.pid_is_current(2**22 + 12345, None))
 
 
 class Rewrap(unittest.TestCase):
