@@ -5,6 +5,7 @@ import importlib.util
 import json
 import subprocess
 import os
+import plistlib
 import shutil
 import tempfile
 import unittest
@@ -958,6 +959,63 @@ class Launchd(unittest.TestCase):
         self.assertEqual([c[1] for c in calls], ["bootstrap", "kickstart"])
         self.assertIn("-k", calls[1])
         self.assertTrue(calls[1][-1].endswith("/com.afield"))
+
+
+class LaunchAgents(unittest.TestCase):
+    def plists(self, **kw):
+        args = dict(served="/Users/u/afield", path_dirs=["/opt/homebrew/bin", "/Users/u/.local/bin"],
+                    python="/opt/homebrew/bin/python3", afield_bin="/Users/u/.local/bin/afield",
+                    claude="/opt/homebrew/bin/claude", tmux_bin="/opt/homebrew/bin/tmux", home="/Users/u",
+                    logs="/Users/u/Library/Logs/afield")
+        args.update(kw)
+        return rc.launchd_plists(**args)
+
+    def test_three_agents_with_the_labels_launchd_show_looks_for(self):
+        self.assertEqual(sorted(self.plists()), ["com.afield", "com.afield.supervisor", "com.afield.tmux"])
+        for unit in (rc.SERVER_UNIT, rc.TMUX_UNIT, "afield-supervisor.service"):
+            self.assertIn(rc.launchd_label(unit), self.plists())
+
+    def test_server_runs_claude_remote_control_without_a_server_owned_session(self):
+        server = self.plists()["com.afield"]
+        self.assertEqual(server["ProgramArguments"],
+                         ["/opt/homebrew/bin/claude", "remote-control", "--no-create-session-in-dir"])
+        self.assertEqual(server["WorkingDirectory"], "/Users/u/afield")
+        self.assertNotIn("--continue", server["ProgramArguments"])
+
+    def test_supervisor_runs_the_isolated_installed_script(self):
+        sup = self.plists()["com.afield.supervisor"]
+        self.assertEqual(sup["ProgramArguments"], ["/opt/homebrew/bin/python3", "-I", "/Users/u/.local/bin/afield", "supervise"])
+
+    def test_every_agent_restarts_itself_logs_to_a_file_and_has_utf8_and_a_path_that_finds_claude(self):
+        for label, plist in self.plists().items():
+            self.assertIs(plist["KeepAlive"], True, label)
+            self.assertIs(plist["RunAtLoad"], True, label)
+            self.assertGreaterEqual(plist["ThrottleInterval"], 5, label)
+            self.assertTrue(plist["StandardOutPath"].startswith("/Users/u/Library/Logs/afield/"), label)
+            self.assertEqual(plist["EnvironmentVariables"]["LANG"], "en_US.UTF-8", label)
+            path = plist["EnvironmentVariables"]["PATH"].split(":")
+            self.assertEqual(path[:2], ["/opt/homebrew/bin", "/Users/u/.local/bin"], label)
+            self.assertEqual(len(path), len(set(path)), label)  # no duplicates
+        self.assertEqual(self.plists()["com.afield.supervisor"]["StandardOutPath"],
+                         "/Users/u/Library/Logs/afield/supervisor.log")  # what `afield logs` tails
+
+    def test_tmux_agent_stays_in_the_foreground_and_stops_tmux_when_stopped(self):
+        script = rc.tmux_agent_script("/opt/homebrew/bin/tmux", "afield", "rc")
+        self.assertIn("new-session -d -s rc -n shell", script)
+        self.assertIn("trap '/opt/homebrew/bin/tmux -L afield kill-server; exit 0' TERM INT", script)
+        self.assertIn("while /opt/homebrew/bin/tmux -L afield has-session -t rc", script)
+        self.assertEqual(self.plists()["com.afield.tmux"]["ProgramArguments"][:2], ["/bin/sh", "-c"])
+        self.assertEqual(subprocess.run(["/bin/sh", "-n", "-c", script]).returncode, 0)  # valid sh
+
+    def test_writing_reports_new_changed_and_ok_and_only_rewrites_what_differs(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(set(rc.write_launch_agents(self.plists(), d).values()), {"new"})
+        self.assertEqual(set(rc.write_launch_agents(self.plists(), d).values()), {"ok"})
+        again = rc.write_launch_agents(self.plists(served="/Users/u/other"), d)
+        self.assertEqual(again, {"com.afield": "changed", "com.afield.tmux": "changed",
+                                 "com.afield.supervisor": "ok"})  # the supervisor runs in the home folder
+        with open(os.path.join(d, "com.afield.plist"), "rb") as fh:
+            self.assertEqual(plistlib.load(fh)["WorkingDirectory"], "/Users/u/other")
 
 
 class Rewrap(unittest.TestCase):
