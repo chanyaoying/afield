@@ -1494,7 +1494,7 @@ def check_contracts(levels=("static", "live"), claude=None, log=log):
         with open(tmp, "w") as fh:
             json.dump(dict(fingerprint=c.fingerprint(sys.modules[__name__]), ran_at=time.time(), versions=seen,
                            levels=list(levels), blocking=c.blocking(results),
-                           results=[dict({k: r[k] for k in ("id", "status", "detail")}, **({"off": True} if r.get("off") else {}))
+                           results=[dict({k: r[k] for k in ("id", "status", "detail")}, **{k: True for k in ("off", "na") if r.get(k)})
                                     for r in results]),
                       fh, indent=1)
         os.replace(tmp, CONTRACTS_STATE)

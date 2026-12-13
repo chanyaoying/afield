@@ -19,6 +19,14 @@ Last verified: 2026-11-19 on Claude Code 2.1.328, even-terminal 0.10.5, tmux 3.6
   `grep -n "contract: SESS-1" bin/afield systemd/*` finds them. The unit tests fail if a
   contract has no such marker, or a marker names an unknown contract.
 
+### Platforms
+
+Every contract applies on Linux and macOS unless this list says otherwise. Where one does not apply,
+`afield doctor` prints `n/a` and does not run it. The unit tests keep this list in step with the code.
+
+- Linux only: SYSD-1, PROC-1
+- macOS only: none yet
+
 ### Running it
 
 ```

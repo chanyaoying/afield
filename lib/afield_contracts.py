@@ -124,8 +124,12 @@ def blocking(results, registry=None):
 
 def summary_counts(results):
     counts = {s: 0 for s in (OK, CHANGED, FAIL, SKIP)}
+    counts["na"] = 0
     for r in results:
-        counts[r["status"]] += 1
+        if r.get("na"):
+            counts["na"] += 1
+        else:
+            counts[r["status"]] += 1
     return counts
 
 
@@ -148,7 +152,7 @@ def format_report(results, versions, registry=None, candidate=False):
     lines = [f"afield doctor · {head}"]
     for r in results:
         c = registry.get(r["id"], {})
-        lines.append(f"{r['status']:8} {r['id']:8} {c.get('title', '')}")
+        lines.append(f"{'n/a' if r.get('na') else r['status']:8} {r['id']:8} {c.get('title', '')}")
         show = r.get("detail", []) if r["status"] != OK else r.get("note", [])
         for line in show[:12]:
             lines.append(f"{'':17}{line}")
@@ -158,7 +162,8 @@ def format_report(results, versions, registry=None, candidate=False):
             used = ", ".join(c.get("used_by", [])) or "-"
             lines.append(f"{'':17}see CONTRACTS.md#{r['id'].lower()} · used by {used}")
     counts = summary_counts(results)
-    lines.append(f"{counts[OK]} ok, {counts[CHANGED]} changed, {counts[FAIL]} failed, {counts[SKIP]} skipped")
+    na = f", {counts['na']} n/a on this platform" if counts["na"] else ""
+    lines.append(f"{counts[OK]} ok, {counts[CHANGED]} changed, {counts[FAIL]} failed, {counts[SKIP]} skipped{na}")
     stop = blocking(results, registry)
     e2e = [r["id"] for r in results if r["status"] == FAIL and registry.get(r["id"], {}).get("level") == "e2e"]
     if e2e:
@@ -185,16 +190,31 @@ def is_stale(saved, fingerprint, now, every=6 * 3600, retry_skips=600):
 CONTRACTS = []
 
 
-def contract(cid, level, title, used_by, critical=True):
-    """used_by: the afield functions that rely on it (checked to exist by the unit tests)."""
+PLATFORMS = ("linux", "macos")
+
+
+def platform_of(rc):
+    return "linux" if rc.ON_LINUX else "macos"
+
+
+def contract(cid, level, title, used_by, critical=True, platforms=PLATFORMS):
+    """used_by: the afield functions that rely on it (checked to exist by the unit tests).
+    platforms: where it applies; elsewhere `doctor` says "n/a" and the check is not run."""
     def register(fn):
-        CONTRACTS.append(dict(id=cid, level=level, title=title, used_by=used_by, critical=critical, fn=fn))
+        CONTRACTS.append(dict(id=cid, level=level, title=title, used_by=used_by, critical=critical,
+                              platforms=tuple(platforms), fn=fn))
         return fn
     return register
 
 
 def result(cid, status, detail=(), observed=None):
     return dict(id=cid, status=status, detail=list(detail), observed=observed)
+
+
+def not_applicable(cid, platform):
+    """A skip because the contract is about another platform. Never retried, never counted as skipped."""
+    return dict(result(cid, SKIP, [f"does not apply on {'macOS' if platform == 'macos' else platform.title()}"]),
+                off=True, na=True)
 
 
 def turned_off(cid, key):
@@ -834,11 +854,9 @@ def check_tmux(ctx):
 @contract("SYSD-1", "live", "systemctl show prints Id blocks and NRestarts; the slice's cgroup has memory.current, "
           "memory.stat inactive_file and oom_kill",
           ["units_show", "invocations", "slice_file", "slice_memory", "working_set", "oom_kills",
-           "record_server_restarts"])
+           "record_server_restarts"], platforms=("linux",))
 def check_systemd(ctx):
     rc = ctx.rc
-    if not rc.ON_LINUX:
-        return result("SYSD-1", SKIP, ["systemd and cgroups are Linux only; the macOS launchd port is not done yet"])
     units = [rc.SERVER_UNIT, rc.TMUX_UNIT]
     shown = rc.units_show(units, ["ActiveState", "InvocationID", "UnitFileState", "NRestarts"])
     problems = [f"systemctl show gave nothing for {u}" for u in units if u not in shown]
@@ -857,11 +875,10 @@ def check_systemd(ctx):
     return result("SYSD-1", FAIL if problems else OK, problems, None)
 
 
-@contract("PROC-1", "live", "the server's children run in afield.service's cgroup", ["classify"])
+@contract("PROC-1", "live", "the server's children run in afield.service's cgroup", ["classify"],
+          platforms=("linux",))
 def check_server_cgroup(ctx):
     rc = ctx.rc
-    if not rc.ON_LINUX:
-        return result("PROC-1", SKIP, ["cgroups are Linux only; the macOS launchd port is not done yet"])
     pid = rc.units_show([rc.SERVER_UNIT], ["MainPID"]).get(rc.SERVER_UNIT, {}).get("MainPID", "0")
     if not pid.isdigit() or pid == "0":
         return result("PROC-1", SKIP, [f"{rc.SERVER_UNIT} is not running"])
@@ -988,7 +1005,8 @@ for _cid, _title, _used in (
         ("E2E-2", "resuming a stopped session with --remote-control keeps its phone link",
          ["launch_command", "convert", "stop_process"]),
         ("E2E-3", "POST /v1/code/sessions/cse_<id>/archive archives the chat", ["archive_link", "cmd_retire"])):
-    CONTRACTS.append(dict(id=_cid, level="e2e", title=_title, used_by=_used, critical=True, fn=None))
+    CONTRACTS.append(dict(id=_cid, level="e2e", title=_title, used_by=_used, critical=True,
+                          platforms=PLATFORMS, fn=None))
 
 
 # --- running ----------------------------------------------------------------------------------
@@ -1006,8 +1024,12 @@ def run(rc, levels=("static", "live"), claude=None, log=print):
     """Runs the contracts at these levels. Returns (results, versions)."""
     ctx = Ctx(rc, claude)
     results = []
+    here = platform_of(rc)
     for c in CONTRACTS:
         if c["level"] not in levels or c["fn"] is None:
+            continue
+        if here not in c.get("platforms", PLATFORMS):
+            results.append(not_applicable(c["id"], here))
             continue
         try:
             results.append(c["fn"](ctx))
