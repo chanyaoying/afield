@@ -1212,7 +1212,8 @@ class EvenHealth(unittest.TestCase):
         self.assertTrue(rc.even_health([1, 2, 3], 10_000)[0])
 
     def test_a_crash_loop_is_reported(self):
-        ok, words = rc.even_health([9_000, 9_500, 9_900], 10_000)
+        with mock.patch.object(rc, "ON_LINUX", True):
+            ok, words = rc.even_health([9_000, 9_500, 9_900], 10_000)
         self.assertFalse(ok)
         self.assertIn("RESTARTING (3 times in the last hour)", words)
         self.assertIn("journalctl --user -u even-terminal.service", words)
