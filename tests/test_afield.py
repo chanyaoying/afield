@@ -977,6 +977,39 @@ class Launchd(unittest.TestCase):
         self.assertTrue(calls[1][-1].endswith("/com.afield"))
 
 
+class PlatformWords(unittest.TestCase):
+    def test_log_and_status_hints_name_the_right_tool(self):
+        with mock.patch.object(rc, "ON_LINUX", True):
+            self.assertEqual(rc.log_hint("afield.service"), "journalctl --user -u afield.service")
+            self.assertEqual(rc.status_hint("afield-tmux.service"), "systemctl --user status afield-tmux")
+        with mock.patch.object(rc, "ON_LINUX", False):
+            self.assertTrue(rc.log_hint("afield.service").endswith("/Library/Logs/afield/afield.log"))
+            self.assertTrue(rc.log_hint("afield-tmux.service").endswith("/tmux.log"))
+            self.assertEqual(rc.status_hint("afield-tmux.service"), f"launchctl print gui/{os.getuid()}/com.afield.tmux")
+
+    def test_server_health_words_point_at_the_log_of_this_platform(self):
+        with mock.patch.object(rc, "ON_LINUX", False):
+            ok, words = rc.server_health("inactive", [], 1000)
+        self.assertFalse(ok)
+        self.assertIn("tail -f", words)
+        self.assertNotIn("journalctl", words)
+
+    def test_retire_note_runs_as_a_detached_process_on_a_mac_not_a_systemd_unit(self):
+        d = tempfile.mkdtemp()
+        note = os.path.join(d, "t.jsonl")
+        open(note, "w").close()
+        launched = []
+        with mock.patch.object(rc, "ON_LINUX", False), mock.patch.object(rc, "MAC_LOGS", d), \
+                mock.patch.object(rc, "RETIRE_SAVES_MEMORY", True), mock.patch.object(rc, "remember_status"), \
+                mock.patch.object(rc.subprocess, "Popen", lambda cmd, **kw: launched.append((cmd, kw))):
+            self.assertTrue(rc.start_remember("0c0ffee0-0000-4000-8000-000000000001", note, "t"))
+        cmd, kw = launched[0]
+        self.assertNotIn("systemd-run", cmd)
+        self.assertEqual(cmd[1:2], ["-I"])
+        self.assertIn("remember", cmd)
+        self.assertIs(kw["start_new_session"], True)
+
+
 class LaunchAgents(unittest.TestCase):
     def plists(self, **kw):
         args = dict(served="/Users/u/afield", path_dirs=["/opt/homebrew/bin", "/Users/u/.local/bin"],
