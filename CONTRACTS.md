@@ -25,7 +25,7 @@ Every contract applies on Linux and macOS unless this list says otherwise. Where
 `afield doctor` prints `n/a` and does not run it. The unit tests keep this list in step with the code.
 
 - Linux only: SYSD-1, PROC-1
-- macOS only: none yet
+- macOS only: LAUNCHD-1, PROC-2
 
 ### Running it
 
@@ -140,6 +140,8 @@ The unit tests enforce all of these except the fake.
 | TMUX-1 | live | tmux formats, tags and batched captures |
 | SYSD-1 | live | `systemctl show` output and the slice's cgroup files |
 | PROC-1 | live | server children run in `afield.service`'s cgroup |
+| LAUNCHD-1 | live | macOS only: `launchctl print` shows `state`, `pid` and `runs` for a service |
+| PROC-2 | live | macOS only: `ps -ax -o pid=,ppid=,rss=` gives every process's parent and size |
 | E2E-1 | e2e | a new Remote Control session gets a link and records it |
 | E2E-2 | e2e | resuming keeps the phone link |
 | E2E-3 | e2e | the archive endpoint archives a chat |
@@ -488,6 +490,34 @@ run in a cgroup whose path names `afield.service`. `classify()` uses this to tel
 children from other processes.
 **If it breaks:** phone-started chats are never moved into windows.
 **Check:** `check_server_cgroup`.
+
+## launchd and processes on macOS
+
+macOS has no systemd and no cgroups. These two contracts replace what SYSD-1 and PROC-1 guard on
+Linux. Output formats were read from macOS 27.2.1 on an M4 MacBook Air (2026-12-13).
+
+### LAUNCHD-1
+
+**Assumption:** `launchctl print gui/<uid>/<label>` prints the service's own lines one tab deep:
+`state = running`, `runs = <n>` and, while it runs, `pid = <n>` (`parse_launchctl_print()`; the
+environment and event blocks below are nested deeper and ignored). The labels are `com.afield`
+(the Remote Control server), `com.afield.tmux` and `com.afield.supervisor`. afield's `InvocationID`
+is `pid:start time` (new on every restart), `NRestarts` is `runs - 1`, and `ps -o lstart`/`etime`
+give the start time and how long it has run. A service that is not loaded makes `launchctl print`
+exit non-zero, which counts as stopped.
+**If it breaks:** restarts of the server or tmux go unnoticed, or a running service looks down and
+the supervisor reopens every session.
+**Check:** `check_launchd` (skips if the agents are not installed).
+
+### PROC-2
+
+**Assumption:** `ps -ax -o pid=,ppid=,rss=` prints three integers per process: pid, parent and
+resident size in KiB. afield uses it for the process tree (is the Remote Control server a parent
+of this session?), for the server's children and for the memory the sessions hold, which stands in
+for the slice's `memory.current` (`defer_above_gb`). macOS does not count out-of-memory kills.
+**If it breaks:** chats on the server are taken for windows' chats or the other way round, and the
+reopen memory limit stops working.
+**Check:** `check_process_table`.
 
 ## End to end (on request only: `afield doctor --e2e`)
 

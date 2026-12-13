@@ -866,6 +866,98 @@ class ProcessHelpers(unittest.TestCase):
         self.assertFalse(rc.pid_is_current(os.getpid(), "not a start time"))
 
 
+# What `launchctl print gui/501/com.apple.MENotificationService` printed on macOS 27.2.1 (an M4 MacBook Air),
+# cut down: the service's own lines are one tab deep, the blocks below them two.
+LAUNCHCTL_RUNNING = (
+    "gui/501/com.apple.MENotificationService = {\n\tactive count = 2\n\tpath = /System/x.plist\n"
+    "\ttype = LaunchAgent\n\tstate = running\n\n\tprogram = /System/x\n\tinherited environment = {\n"
+    "\t\tSSH_AUTH_SOCK => /var/run/x\n\t}\n\n\tenvironment = {\n\t\tXPC_SERVICE_NAME => x\n\t}\n\n"
+    "\tdomain = gui/501 [100020]\n\truns = 1\n\tpid = 847\n\timmediate reason = xpc event\n"
+    "\tlast exit code = (never exited)\n\n\tevent triggers = {\n\t\tcom.apple.x => {\n"
+    "\t\t\tstate = 9\n\t\t\tpid = 1\n\t\t}\n\t}\n}\n")
+
+
+class Launchd(unittest.TestCase):
+    def test_labels(self):
+        self.assertEqual(rc.launchd_label("afield.service"), "com.afield")
+        self.assertEqual(rc.launchd_label("afield-tmux.service"), "com.afield.tmux")
+        self.assertEqual(rc.launchd_label("afield-supervisor.service"), "com.afield.supervisor")
+
+    def test_parses_the_service_lines_and_ignores_nested_blocks(self):
+        self.assertEqual(rc.parse_launchctl_print(LAUNCHCTL_RUNNING),
+                         {"state": "running", "runs": "1", "pid": "847"})  # not the nested state = 9 / pid = 1
+
+    def test_a_service_that_is_not_loaded_parses_to_nothing(self):
+        self.assertEqual(rc.parse_launchctl_print('Bad request.\nCould not find service "x" in domain for user gui: 501\n'), {})
+
+    def test_running_service_is_active_with_an_invocation_that_changes_on_restart(self):
+        info = rc.parse_launchctl_print(LAUNCHCTL_RUNNING)
+        a = rc.launchd_properties("afield.service", info, True, "Sun Dec 13 09:21:37 2026")
+        b = rc.launchd_properties("afield.service", dict(info, pid="900"), True, "Sun Dec 13 09:30:00 2026")
+        self.assertEqual((a["ActiveState"], a["MainPID"], a["NRestarts"], a["UnitFileState"]),
+                         ("active", "847", "0", "enabled"))
+        self.assertEqual(a["InvocationID"], "847:Sun Dec 13 09:21:37 2026")
+        self.assertNotEqual(a["InvocationID"], b["InvocationID"])
+
+    def test_restart_count_is_runs_minus_one(self):
+        info = dict(rc.parse_launchctl_print(LAUNCHCTL_RUNNING), runs="4")
+        self.assertEqual(rc.launchd_properties("afield.service", info, True, "x")["NRestarts"], "3")
+
+    def test_stopped_service_is_inactive_and_has_no_invocation(self):
+        p = rc.launchd_properties("afield.service", {}, False)
+        self.assertEqual((p["ActiveState"], p["InvocationID"], p["MainPID"], p["UnitFileState"]),
+                         ("inactive", "", "0", "disabled"))
+        waiting = rc.launchd_properties("afield.service", {"state": "spawn scheduled", "runs": "2"}, True)
+        self.assertEqual(waiting["ActiveState"], "activating")  # KeepAlive between restarts: not down for good
+
+    def test_launchd_show_runs_launchctl_per_unit(self):
+        calls = []
+
+        def fake_run(args, **kw):
+            calls.append(args)
+            if args[2].endswith("com.afield"):
+                return mock.Mock(returncode=0, stdout=LAUNCHCTL_RUNNING)
+            return mock.Mock(returncode=113, stdout="")
+        with mock.patch.object(rc, "ON_LINUX", False), mock.patch.object(rc.subprocess, "run", fake_run), \
+                mock.patch.object(rc, "proc_start", return_value="T"):
+            shown = rc.units_show(["afield.service", "afield-tmux.service"], ["ActiveState"])
+        self.assertEqual(calls[0][:2], ["launchctl", "print"])
+        self.assertEqual(calls[0][2], f"gui/{os.getuid()}/com.afield")
+        self.assertEqual(shown["afield.service"]["ActiveState"], "active")
+        self.assertEqual(shown["afield-tmux.service"]["ActiveState"], "inactive")
+
+    def test_process_table_and_descendants(self):
+        table = rc.parse_ps_table("  1     0  100\n 10     1  2000\n 11    10  3000\n 12    11  4000\n 20     1  500\nbad line\n")
+        self.assertEqual(len(table), 5)
+        self.assertEqual(rc.descendants(table, [10]), {10, 11, 12})
+        self.assertEqual(rc.descendants(table, [0, None]), set())
+
+    def test_elapsed_time(self):
+        self.assertEqual(rc.parse_etime("05:23"), 323)
+        self.assertEqual(rc.parse_etime(" 01:05:23\n"), 3923)
+        self.assertEqual(rc.parse_etime("2-01:05:23"), 2 * 86400 + 3923)
+        self.assertIsNone(rc.parse_etime("garbage"))
+
+    def test_afield_memory_on_a_mac_is_its_own_process_trees(self):
+        table = [(1, 0, 100), (10, 1, 2000), (11, 10, 3000), (20, 1, 500), (30, 1, 7000), (31, 30, 1000)]
+        mains = {"afield.service": "30", "afield-tmux.service": "10"}
+        with mock.patch.object(rc, "ON_LINUX", False), mock.patch.object(rc, "process_table", return_value=table), \
+                mock.patch.object(rc, "unit_property", side_effect=lambda u, p: mains[u]):
+            self.assertEqual(rc.slice_memory(), (2000 + 3000 + 7000 + 1000) * 1024)
+            self.assertEqual(rc.oom_kills(), 0)
+
+    def test_starting_a_service_that_is_not_loaded_bootstraps_it_first(self):
+        calls = []
+        with mock.patch.object(rc, "ON_LINUX", False), \
+                mock.patch.object(rc.subprocess, "run", lambda args, **kw: calls.append(args) or mock.Mock()), \
+                mock.patch.object(rc, "launchd_show", return_value={"afield.service": {"MainPID": "0"}}), \
+                mock.patch.object(rc.os.path, "exists", return_value=True):
+            rc.service_control("restart", "afield.service")
+        self.assertEqual([c[1] for c in calls], ["bootstrap", "kickstart"])
+        self.assertIn("-k", calls[1])
+        self.assertTrue(calls[1][-1].endswith("/com.afield"))
+
+
 class Rewrap(unittest.TestCase):
     def proc(self, **kw):
         base = dict(host="tmux", status="idle", status_at=0)
