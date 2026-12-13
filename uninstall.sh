@@ -8,6 +8,7 @@
 # (~/.local/state/afield) and every transcript. Delete those two folders yourself for a clean slate.
 # Run it from outside an afield session (e.g. `systemd-run --user ./uninstall.sh --yes`).
 set -euo pipefail
+[ "$(uname -s)" = Darwin ] && exec "$(cd "$(dirname "$0")" && pwd)/uninstall-macos.sh" "$@"
 [ "${1:-}" = --yes ] || { sed -n '2,9p' "$0" >&2; exit 2; }
 UNITS=~/.config/systemd/user
 ALL="afield.target afield-supervisor.service afield.service afield-tmux.service afield-even-proxy.service"

@@ -64,6 +64,7 @@ import hashlib
 import hmac
 import json
 import os
+import plistlib
 import re
 import shlex
 import shutil
@@ -938,6 +939,71 @@ def service_control(action, unit):
     args = ["launchctl", "kickstart"] + (["-k"] if action == "restart" else []) + [f"{domain}/{label}"]
     subprocess.run(args, capture_output=True, timeout=60)
     return True
+
+
+def tmux_agent_script(tmux_bin="tmux", socket=None, session=None):
+    """What the tmux agent runs. launchd wants a foreground process, and `tmux -D` takes no command,
+    so this starts the session, then stays while it exists and stops tmux when launchd stops it."""
+    q = [shlex.quote(x) for x in (tmux_bin, socket or TMUX[2], session or TMUX_SESSION)]
+    base = f"{q[0]} -L {q[1]}"
+    return (f"{base} has-session -t {q[2]} 2>/dev/null || {base} new-session -d -s {q[2]} -n shell || exit 1\n"
+            f"trap '{base} kill-server; exit 0' TERM INT\n"
+            f"while {base} has-session -t {q[2]} 2>/dev/null; do sleep 5 & wait $!; done\n")
+
+
+def launchd_plists(served, path_dirs, python, afield_bin, claude, tmux_bin, home, logs):
+    """The three launch agents (label -> plist dict) that stand in for afield.service,
+    afield-tmux.service and afield-supervisor.service. KeepAlive is Restart=always, ThrottleInterval
+    is RestartSec. LANG is set because launchd gives agents none, and tmux and the claude TUI need UTF-8."""
+    env = {"PATH": ":".join(dict.fromkeys(list(path_dirs) + [f"{home}/.local/bin", "/opt/homebrew/bin",
+                                                             "/usr/local/bin", "/usr/bin", "/bin"])),
+           "HOME": home, "LANG": "en_US.UTF-8"}
+
+    def agent(unit, argv, workdir, throttle):
+        label = launchd_label(unit)
+        return label, {"Label": label, "ProgramArguments": argv, "WorkingDirectory": workdir,
+                       "EnvironmentVariables": env, "KeepAlive": True, "RunAtLoad": True,
+                       "ThrottleInterval": throttle, "ProcessType": "Background",
+                       "StandardOutPath": f"{logs}/{label.rsplit('.', 1)[1]}.log",  # afield.log, tmux.log, supervisor.log
+                       "StandardErrorPath": f"{logs}/{label.rsplit('.', 1)[1]}.log"}
+    return dict([
+        agent(SERVER_UNIT, [claude, "remote-control", "--no-create-session-in-dir"], served, 10),
+        agent(TMUX_UNIT, ["/bin/sh", "-c", tmux_agent_script(tmux_bin)], served, 5),
+        agent("afield-supervisor.service", [python, "-I", afield_bin, "supervise"], home, 10),
+    ])
+
+
+def write_launch_agents(plists, directory=None):
+    """Writes the plists, replacing a file only if its content differs. Returns {label: "new"|"changed"|"ok"}."""
+    directory = directory or LAUNCH_AGENTS
+    os.makedirs(directory, exist_ok=True)
+    result = {}
+    for label, data in plists.items():
+        path = f"{directory}/{label}.plist"
+        body = plistlib.dumps(data)
+        try:
+            with open(path, "rb") as fh:
+                same = fh.read() == body
+            result[label] = "ok" if same else "changed"
+        except OSError:
+            result[label] = "new"
+        if result[label] != "ok":
+            tmp = path + ".tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(body)
+            os.replace(tmp, path)
+    return result
+
+
+def cmd_launchd_install():
+    """Called by install-macos.sh: writes the launch agents from the config and says what changed."""
+    which = lambda name: shutil.which(name) or sys.exit(f"afield: {name} is not on PATH")
+    path_dirs = [os.path.dirname(which(n)) for n in ("claude", "tmux", "python3")]
+    os.makedirs(MAC_LOGS, exist_ok=True)
+    plists = launchd_plists(SERVED_DIR, path_dirs, which("python3"), f"{HOME}/.local/bin/afield",
+                            which("claude"), which("tmux"), HOME, MAC_LOGS)
+    for label, state in write_launch_agents(plists).items():
+        print(f"{state:8}{label}")
 
 
 def process_table():  # contract: PROC-2
@@ -3026,6 +3092,8 @@ def main(argv):
         cmd_even_proxy(print_address=argv[2:] == ["--address"])
     elif len(argv) == 2 and argv[1] == "logs":
         cmd_logs()
+    elif argv[1:] == ["launchd-install"]:
+        cmd_launchd_install()
     elif len(argv) == 4 and argv[1] in ("open", "attach") and sorted(argv[2:]).count("--revive") == 1:
         cmd_open(next(a for a in argv[2:] if a != "--revive"), revive_forgotten=True)
     elif len(argv) == 3 and argv[1] in ("open", "attach"):

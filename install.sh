@@ -12,6 +12,7 @@
 # a session that runs it is one of the sessions that restart.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")" && pwd)
+[ "$(uname -s)" = Darwin ] && exec "$REPO/install-macos.sh" "$@"  # macOS has launchd, not systemd
 UNITS=~/.config/systemd/user
 EVEN=keep
 case "${1:-}" in
