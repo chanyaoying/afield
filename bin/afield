@@ -895,6 +895,20 @@ LAUNCH_AGENTS = os.path.expanduser("~/Library/LaunchAgents")
 MAC_LOGS = os.path.expanduser("~/Library/Logs/afield")
 
 
+def log_hint(unit):
+    """Where to read a service's output."""
+    if ON_LINUX:
+        return f"journalctl --user -u {unit}"
+    return f"tail -f {MAC_LOGS}/{launchd_label(unit).rsplit('.', 1)[1]}.log"
+
+
+def status_hint(unit):
+    """How to ask the service manager about one service."""
+    if ON_LINUX:
+        return f"systemctl --user status {unit.rsplit('.service', 1)[0]}"
+    return f"launchctl print gui/{os.getuid()}/{launchd_label(unit)}"
+
+
 def launchd_show(units):
     """units_show for macOS: one `launchctl print` per unit. A service that is not loaded is
     inactive (and "enabled" if its plist is installed), like a stopped systemd unit."""
@@ -1082,10 +1096,10 @@ def server_health(active, restart_times, now, window=RESTART_WINDOW_SECONDS, war
     """(ok, words) for `afield status`. active: the unit's ActiveState."""
     recent = sum(1 for t in restart_times if now - t <= window)
     if active != "active":
-        return False, f"{active}: the phone cannot start new chats (journalctl --user -u {SERVER_UNIT})"
+        return False, f"{active}: the phone cannot start new chats ({log_hint(SERVER_UNIT)})"
     if recent >= warn_at:
         return False, (f"RESTARTING ({recent} times in the last hour): the phone may not be able to start "
-                       f"new chats (journalctl --user -u {SERVER_UNIT})")
+                       f"new chats ({log_hint(SERVER_UNIT)})")
     return True, f"{active}, {recent} automatic restart{'s' if recent != 1 else ''} in the last hour"
 
 
@@ -1095,7 +1109,7 @@ def even_health(restart_times, now, window=RESTART_WINDOW_SECONDS, warn_at=RESTA
     recent = sum(1 for t in restart_times if now - t <= window)
     if recent >= warn_at:
         return False, (f"RESTARTING ({recent} times in the last hour): sessions run without the glasses "
-                       f"(journalctl --user -u {EVEN_UNIT})")
+                       f"({log_hint(EVEN_UNIT)})")
     return True, ""
 
 
@@ -2527,7 +2541,8 @@ def cmd_status(as_json=False):
         print(json.dumps(r, indent=1))
         return
     u = r["units"]
-    print(f"all         {'afield.target':30} {u['afield.target']}")
+    if ON_LINUX:  # launchd has no target to group the agents
+        print(f"all         {'afield.target':30} {u['afield.target']}")
     print(f"server      {SERVER_UNIT:30} {r['server']['summary']}")
     print(f"tmux        {TMUX_UNIT:30} {u[TMUX_UNIT]}")
     print(f"supervisor  {'afield-supervisor.service':30} {u['afield-supervisor.service']}")
@@ -2622,7 +2637,8 @@ def cmd_config_set(key, words=None, unset=False):
     print(f"To apply it, run {repo}/install.sh (sessions keep running).")
     if how == "restart":
         print("It fully applies only once the services restart, which restarts every session "
-              "(systemctl --user restart afield.target, or a reboot). Pick a quiet moment.")
+              f"({'systemctl --user restart afield.target' if ON_LINUX else 'launchctl kickstart -k gui/%d/com.afield.tmux' % os.getuid()}"
+              ", or a reboot). Pick a quiet moment.")
 
 
 def contracts_line(saved, now):
@@ -2696,7 +2712,7 @@ def make_terminal_ready(entry):
 
 def cmd_open(key=None, revive_forgotten=False):
     if not tmux_ready():
-        sys.exit("afield: the tmux server is not running (systemctl --user status afield-tmux).")
+        sys.exit(f"afield: the tmux server is not running ({status_hint(TMUX_UNIT)}).")
     with Locked():
         registry = load()
         if key is not None:
@@ -2754,7 +2770,7 @@ def cmd_new(title=None):
     if title and title.startswith("-"):  # it is passed to claude as an argument, after the flags
         sys.exit("afield: a title cannot start with '-'.")
     if not tmux_ready():
-        sys.exit("afield: the tmux server is not running (systemctl --user status afield-tmux).")
+        sys.exit(f"afield: the tmux server is not running ({status_hint(TMUX_UNIT)}).")
     with Locked():
         registry = load()
         uuid = str(uuid_mod.uuid4())
@@ -2947,6 +2963,16 @@ def start_remember(uuid, path, title):
     if not RETIRE_SAVES_MEMORY or not path or not os.path.exists(path):
         return False
     remember_status(uuid, status="writing", title=title)
+    if not ON_LINUX:  # no transient units: a detached process of its own, so a supervisor restart leaves it be
+        try:
+            os.makedirs(MAC_LOGS, exist_ok=True)
+            with open(f"{MAC_LOGS}/remember.log", "ab") as out:
+                subprocess.Popen([sys.executable, "-I", os.path.realpath(__file__), "remember", uuid, "--title", title],
+                                 stdout=out, stderr=out, stdin=subprocess.DEVNULL, start_new_session=True)
+            return True
+        except OSError as err:
+            remember_status(uuid, status="failed", title=title, error=f"could not start: {err.__class__.__name__}")
+            return False
     env = [f"--setenv=PATH={os.environ.get('PATH', '')}"] + (
         [f"--setenv=AFIELD_CONFIG={os.environ['AFIELD_CONFIG']}"] if os.environ.get("AFIELD_CONFIG") else [])
     cmd = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=afield-remember-{uuid[:8]}-{int(time.time())}",
