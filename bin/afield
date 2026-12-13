@@ -585,6 +585,75 @@ def parse_show(text):
     return units
 
 
+def launchd_label(unit):
+    """The launchd label of a unit: afield.service -> com.afield, afield-tmux.service -> com.afield.tmux."""
+    return "com." + unit.rsplit(".service", 1)[0].replace("-", ".")
+
+
+def parse_launchctl_print(text):
+    """`launchctl print gui/<uid>/<label>` -> {state, pid, runs}. Only the service's own lines
+    (one tab deep) count: the environment and event blocks below them are nested deeper.
+    Format as printed on macOS 27.2.1: `\tstate = running`, `\truns = 1`, `\tpid = 847`."""
+    found = {}
+    for line in text.splitlines():
+        if not line.startswith("\t") or line.startswith("\t\t") or " = " not in line:
+            continue
+        key, value = line.strip().split(" = ", 1)
+        if key in ("state", "pid", "runs"):
+            found[key] = value.strip()
+    return found
+
+
+def launchd_properties(unit, info, plist_exists, start=None):
+    """The properties the supervisor reads from systemd, built from a launchd service's state."""
+    running = info.get("state") == "running" and (info.get("pid") or "").isdigit()
+    runs = int(info["runs"]) if (info.get("runs") or "").isdigit() else 0
+    pid = info["pid"] if running else "0"
+    return {"Id": unit,
+            "ActiveState": "active" if running else "activating" if info.get("state") == "spawn scheduled"
+            else "inactive",
+            "InvocationID": f"{pid}:{start}" if running and start else "",  # pid + start time: new on every restart
+            "MainPID": pid,
+            "NRestarts": str(max(0, runs - 1)),
+            "UnitFileState": "enabled" if plist_exists else "disabled"}
+
+
+def parse_ps_table(text):
+    """`ps -ax -o pid=,ppid=,rss=` -> [(pid, ppid, rss in KiB)]."""
+    rows = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            rows.append(tuple(int(p) for p in parts))
+    return rows
+
+
+def descendants(table, roots):
+    """The roots and everything below them in a process table."""
+    members = {r for r in roots if r}
+    grew = True
+    while grew:
+        grew = False
+        for pid, ppid, _rss in table:
+            if ppid in members and pid not in members:
+                members.add(pid)
+                grew = True
+    return members
+
+
+def parse_etime(text):
+    """`ps -o etime=` ([[dd-]hh:]mm:ss) -> seconds, or None."""
+    text = text.strip()
+    try:
+        days, _, rest = text.rpartition("-")
+        parts = [int(x) for x in rest.split(":")]
+        while len(parts) < 3:
+            parts.insert(0, 0)
+        return int(days or 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
+    except ValueError:
+        return None
+
+
 CAPTURE_SEP = "@@afield-capture@@"
 
 
@@ -794,12 +863,14 @@ def log(message):
 
 
 def unit_property(unit, prop):
+    if not ON_LINUX:
+        return launchd_show([unit]).get(unit, {}).get(prop, "")
     try:
         out = subprocess.run(
             ["systemctl", "--user", "show", unit, "-p", prop, "--value"],
             capture_output=True, text=True,
         )
-    except OSError:  # no systemd (macOS)
+    except OSError:  # no systemd
         return ""
     return out.stdout.strip()
 
@@ -820,6 +891,8 @@ def even_instance():
 def units_show(units, props):
     """Several properties of several units in one systemctl call (it runs every tick).
     contract: SYSD-1"""
+    if not ON_LINUX:
+        return launchd_show(units)
     args = ["systemctl", "--user", "show", *units, "-p", "Id"]
     for prop in props:
         args += ["-p", prop]
@@ -827,6 +900,52 @@ def units_show(units, props):
         return parse_show(subprocess.run(args, capture_output=True, text=True).stdout)
     except OSError:  # no systemd (macOS)
         return {}
+
+
+LAUNCH_AGENTS = os.path.expanduser("~/Library/LaunchAgents")
+MAC_LOGS = os.path.expanduser("~/Library/Logs/afield")
+
+
+def launchd_show(units):
+    """units_show for macOS: one `launchctl print` per unit. A service that is not loaded is
+    inactive (and "enabled" if its plist is installed), like a stopped systemd unit."""
+    shown = {}
+    for unit in units:  # contract: LAUNCHD-1
+        label = launchd_label(unit)
+        try:
+            out = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{label}"],
+                                 capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        info = parse_launchctl_print(out.stdout) if out.returncode == 0 else {}
+        pid = info.get("pid", "")
+        start = proc_start(int(pid)) if info.get("state") == "running" and pid.isdigit() else None
+        shown[unit] = launchd_properties(unit, info, os.path.exists(f"{LAUNCH_AGENTS}/{label}.plist"), start)
+    return shown
+
+
+def service_control(action, unit):
+    """start or restart one service (systemd on Linux, launchd on macOS). Returns True if it was asked."""
+    if ON_LINUX:
+        subprocess.run(["systemctl", "--user", action, unit], capture_output=True, timeout=60)
+        return True
+    label = launchd_label(unit)
+    domain = f"gui/{os.getuid()}"
+    plist = f"{LAUNCH_AGENTS}/{label}.plist"
+    running = launchd_show([unit]).get(unit, {}).get("MainPID", "0") != "0"
+    if not running and os.path.exists(plist):
+        subprocess.run(["launchctl", "bootstrap", domain, plist], capture_output=True, timeout=60)
+    args = ["launchctl", "kickstart"] + (["-k"] if action == "restart" else []) + [f"{domain}/{label}"]
+    subprocess.run(args, capture_output=True, timeout=60)
+    return True
+
+
+def process_table():  # contract: PROC-2
+    try:
+        return parse_ps_table(subprocess.run(["ps", "-ax", "-o", "pid=,ppid=,rss="],
+                                             capture_output=True, text=True, timeout=10).stdout)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
 
 
 def even_expected(props=None):
@@ -927,6 +1046,10 @@ def even_health(restart_times, now, window=RESTART_WINDOW_SECONDS, warn_at=RESTA
 
 
 def seconds_since_start(unit):
+    if not ON_LINUX:
+        pid = unit_property(unit, "MainPID")
+        seconds = parse_etime(ps_value(pid, "etime") or "") if pid.isdigit() and pid != "0" else None
+        return seconds or 0
     micros = unit_property(unit, "ActiveEnterTimestampMonotonic")
     if not micros or micros == "0":
         return 0
@@ -961,13 +1084,19 @@ def working_set(current, stat):
 
 
 def slice_memory():
+    if not ON_LINUX:  # no slice: what afield's own processes hold (the tmux server's windows and the RC server)
+        roots = [int(p) for p in (unit_property(u, "MainPID") for u in (SERVER_UNIT, TMUX_UNIT)) if p.isdigit()]
+        mine = descendants(process_table(), roots)
+        return sum(rss for pid, _ppid, rss in process_table() if pid in mine) * 1024
     value = slice_file("memory.current").strip()  # contract: SYSD-1
     current = int(value) if value.isdigit() else 0
     return working_set(current, slice_file("memory.stat"))
 
 
 def oom_kills():
-    """Kernel OOM kills inside the slice since boot."""
+    """Kernel OOM kills inside the slice since boot. macOS does not count them."""
+    if not ON_LINUX:
+        return 0
     for line in slice_file("memory.events").splitlines():
         if line.startswith("oom_kill "):
             return int(line.split()[1])
@@ -1049,7 +1178,23 @@ def ancestors(pid, depth=6):
     return chain
 
 
+_server_pid = (0.0, 0)
+
+
+def server_main_pid():
+    """The Remote Control server's pid on macOS (asked of launchd at most every 3 s)."""
+    global _server_pid
+    if time.time() - _server_pid[0] > 3:
+        pid = unit_property(SERVER_UNIT, "MainPID")
+        _server_pid = (time.time(), int(pid) if pid.isdigit() else 0)
+    return _server_pid[1]
+
+
 def cgroup_of(pid):
+    if not ON_LINUX:
+        # No cgroups: a process is the server's own if the server's launchd pid is one of its parents.
+        main = server_main_pid()  # contract: PROC-2
+        return SERVER_UNIT if main and main in ancestors(pid, depth=12) else ""
     try:
         with open(f"/proc/{pid}/cgroup") as fh:
             return fh.read()
@@ -1642,7 +1787,7 @@ def tmux(*args):
 def tmux_ready():
     if tmux("has-session", "-t", TMUX_SESSION).returncode == 0:
         return True
-    subprocess.run(["systemctl", "--user", "start", TMUX_UNIT], capture_output=True)
+    service_control("start", TMUX_UNIT)
     return tmux("has-session", "-t", TMUX_SESSION).returncode == 0
 
 
@@ -1897,6 +2042,8 @@ def server_children():
     pid = unit_property(SERVER_UNIT, "MainPID")
     if not pid or pid == "0":
         return []
+    if not ON_LINUX:
+        return [str(p) for p, parent, _rss in process_table() if parent == int(pid)]
     children = []
     for path in glob.glob(f"/proc/{pid}/task/*/children"):
         try:
@@ -1922,7 +2069,7 @@ def untie_from_server(state, registry, invs, procs):
     names = ", ".join(window_name(e) for e in tied)
     log(f"restarting the empty Remote Control server, so the phone reaches {names} in its window "
         "instead of starting a second copy on the server")
-    subprocess.run(["systemctl", "--user", "restart", SERVER_UNIT], capture_output=True, timeout=60)
+    service_control("restart", SERVER_UNIT)
     return True
 
 
@@ -2433,7 +2580,7 @@ def cmd_config_set(key, words=None, unset=False):
     how = CONFIG_HELP[key][1]
     if how == "supervisor":
         if unit_property("afield-supervisor.service", "ActiveState") == "active":
-            subprocess.run(["systemctl", "--user", "restart", "afield-supervisor.service"], check=False)
+            service_control("restart", "afield-supervisor.service")
             print("Supervisor restarted; the new value is in effect. Running sessions were not touched.")
         else:
             print("The supervisor is not running; it uses the new value when it starts.")
@@ -2488,6 +2635,8 @@ def cmd_doctor(args):
 
 
 def cmd_logs():
+    if not ON_LINUX:
+        os.execvp("tail", ["tail", "-n", "40", "-f", f"{MAC_LOGS}/supervisor.log"])
     os.execvp("journalctl", ["journalctl", "--user", "-u", "afield-supervisor", "-n", "40", "-f", "-o", "short"])
 
 

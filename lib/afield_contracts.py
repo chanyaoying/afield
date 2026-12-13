@@ -889,6 +889,55 @@ def check_server_cgroup(ctx):
                   [] if ok else [f"/proc/{pid}/cgroup does not name {rc.SERVER_UNIT}"], None)
 
 
+@contract("LAUNCHD-1", "live", "`launchctl print gui/<uid>/<label>` prints state, pid and runs for a service",
+          ["units_show", "invocations", "launchd_show", "service_control", "seconds_since_start"],
+          platforms=("macos",))
+def check_launchd(ctx):
+    rc = ctx.rc
+    units = [rc.SERVER_UNIT, rc.TMUX_UNIT]
+    shown = {}
+    problems = []
+    for unit in units:
+        try:
+            out = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/{rc.launchd_label(unit)}"],
+                                 capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            return result("LAUNCHD-1", FAIL, [f"launchctl did not run: {err.__class__.__name__}"])
+        if out.returncode == 0:
+            shown[unit] = rc.parse_launchctl_print(out.stdout)
+    if not shown:
+        return result("LAUNCHD-1", SKIP, ["afield's launch agents are not loaded"])
+    for unit, info in shown.items():
+        if "state" not in info:
+            problems.append(f"{unit}: launchctl print has no `state = ` line")
+        if "runs" not in info or not info["runs"].isdigit():
+            problems.append(f"{unit}: launchctl print has no numeric `runs = ` line (restarts go unnoticed)")
+        if info.get("state") == "running":
+            if not info.get("pid", "").isdigit():
+                problems.append(f"{unit}: running, but launchctl print has no `pid = ` line")
+            elif rc.proc_start(int(info["pid"])) is None:
+                problems.append(f"{unit}: pid {info['pid']} has no start time from ps (no InvocationID)")
+    return result("LAUNCHD-1", FAIL if problems else OK, problems, None)
+
+
+@contract("PROC-2", "live", "`ps -ax -o pid=,ppid=,rss=` lists every process with its parent and size",
+          ["process_table", "cgroup_of", "slice_memory", "server_children"], platforms=("macos",))
+def check_process_table(ctx):
+    rc = ctx.rc
+    table = rc.process_table()
+    mine = {pid: (ppid, rss) for pid, ppid, rss in table}
+    problems = []
+    if os.getpid() not in mine:
+        problems.append("`ps -ax -o pid=,ppid=,rss=` does not list this process")
+    elif mine[os.getpid()][0] != os.getppid():
+        problems.append(f"the parent ps gives for this process ({mine[os.getpid()][0]}) is not {os.getppid()}")
+    elif mine[os.getpid()][1] <= 0:
+        problems.append("ps gives this process no resident size (rss)")
+    elif os.getpid() not in rc.descendants(table, [os.getppid()]):
+        problems.append("descendants() does not find this process below its parent")
+    return result("PROC-2", FAIL if problems else OK, problems, None)
+
+
 # --- e2e (opt-in) -----------------------------------------------------------------------------
 
 E2E_SOCKET = "afield-e2e"

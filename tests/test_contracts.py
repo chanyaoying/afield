@@ -406,6 +406,77 @@ class NotOnLinux(unittest.TestCase):
             self.assertIs(rc.even_expected(), False)
 
 
+class LaunchdCheck(unittest.TestCase):
+    RUNNING = "gui/501/com.afield = {\n\tstate = running\n\truns = 1\n\tpid = 847\n}\n"
+
+    def check(self, outputs):
+        def fake_run(args, **kw):
+            text = outputs.get(args[2].rsplit("/", 1)[1])
+            return mock.Mock(returncode=0 if text is not None else 113, stdout=text or "")
+        with Patched(ON_LINUX=False, SERVER_UNIT="afield.service", TMUX_UNIT="afield-tmux.service",
+                     proc_start=lambda pid: "Sun Dec 13 09:21:37 2026"), \
+                mock.patch.object(c.subprocess, "run", fake_run):
+            return c.check_launchd(c.Ctx(rc))
+
+    def test_good(self):
+        self.assertEqual(self.check({"com.afield": self.RUNNING})["status"], c.OK)
+
+    def test_agents_not_installed_is_a_skip(self):
+        self.assertEqual(self.check({})["status"], c.SKIP)
+
+    def test_no_state_line_fails(self):
+        r = self.check({"com.afield": "gui/501/com.afield = {\n\truns = 1\n\tpid = 847\n}\n"})
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("no `state = ` line", r["detail"][0])
+
+    def test_no_run_count_fails(self):
+        r = self.check({"com.afield": "gui/501/com.afield = {\n\tstate = running\n\tpid = 847\n}\n"})
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("runs", r["detail"][0])
+
+    def test_running_without_a_pid_fails(self):
+        r = self.check({"com.afield": "gui/501/com.afield = {\n\tstate = running\n\truns = 1\n}\n"})
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("no `pid = ` line", r["detail"][0])
+
+    def test_pid_without_a_start_time_fails(self):
+        with Patched(ON_LINUX=False, SERVER_UNIT="afield.service", TMUX_UNIT="afield-tmux.service",
+                     proc_start=lambda pid: None), \
+                mock.patch.object(c.subprocess, "run", lambda a, **k: mock.Mock(returncode=0, stdout=self.RUNNING)):
+            r = c.check_launchd(c.Ctx(rc))
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("no start time", r["detail"][0])
+
+    def test_stopped_service_without_pid_is_fine(self):
+        stopped = "gui/501/com.afield = {\n\tstate = not running\n\truns = 3\n}\n"
+        self.assertEqual(self.check({"com.afield": stopped})["status"], c.OK)
+
+
+class ProcessTableCheck(unittest.TestCase):
+    def check(self, table):
+        with Patched(process_table=lambda: table):
+            return c.check_process_table(c.Ctx(rc))
+
+    def good(self):
+        return [(os.getppid(), 1, 100), (os.getpid(), os.getppid(), 5000)]
+
+    def test_good(self):
+        self.assertEqual(self.check(self.good())["status"], c.OK)
+
+    def test_this_process_missing_fails(self):
+        self.assertEqual(self.check([(1, 0, 1)])["status"], c.FAIL)
+
+    def test_wrong_parent_fails(self):
+        r = self.check([(os.getpid(), 1, 5000)])
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("parent", r["detail"][0])
+
+    def test_no_size_fails(self):
+        r = self.check([(os.getpid(), os.getppid(), 0)])
+        self.assertEqual(r["status"], c.FAIL)
+        self.assertIn("rss", r["detail"][0])
+
+
 class SessionChecks(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
