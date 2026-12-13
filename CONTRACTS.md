@@ -246,8 +246,10 @@ glasses turn, a plain `claude`) have none.
 
 ### SESS-2
 
-**Assumption:** `procStart` equals field 22 (starttime) of `/proc/<pid>/stat`. `pid_is_current()`
-uses it to ignore stale files whose PID was reused.
+**Assumption:** `procStart` equals the process's start time: field 22 (starttime) of
+`/proc/<pid>/stat` on Linux, and what `ps -o lstart -p <pid>` prints on macOS (`Sun Dec 13 09:21:37
+2026`, whitespace squeezed; seen on macOS, Claude Code 2.1.346). `pid_is_current()` uses it to
+ignore stale files whose PID was reused.
 **If it breaks:** every session looks dead, and the supervisor tries to reopen all of them.
 **Check:** `check_proc_start`.
 

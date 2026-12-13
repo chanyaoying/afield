@@ -13,6 +13,7 @@ import json
 import time
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,10 +40,11 @@ REGISTRY = {x["id"]: x for x in c.CONTRACTS}
 
 
 def own_proc_start():
-    if not sys.platform.startswith("linux"):
-        return "0"  # only the pid is compared there (SESS-2 is skipped)
-    with open("/proc/self/stat") as fh:
-        return fh.read().rsplit(")", 1)[1].split()[19]
+    if sys.platform.startswith("linux"):
+        with open("/proc/self/stat") as fh:
+            return fh.read().rsplit(")", 1)[1].split()[19]
+    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+    return " ".join(out.split())
 
 
 class Patched:
@@ -352,7 +354,7 @@ class NotOnLinux(unittest.TestCase):
 
     def test_linux_only_checks_skip_with_a_reason(self):
         with Patched(ON_LINUX=False):
-            for check in (c.check_systemd, c.check_server_cgroup, c.check_proc_start):
+            for check in (c.check_systemd, c.check_server_cgroup):
                 r = check(c.Ctx(rc))
                 self.assertEqual(r["status"], c.SKIP, check.__name__)
                 self.assertTrue(r["detail"], check.__name__)
@@ -381,7 +383,6 @@ class SessionChecks(unittest.TestCase):
         with Patched(SESSIONS_DIR=self.dir):
             return fn(c.Ctx(rc))
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "procStart is only compared on Linux")
     def test_good_session_file(self):
         self.assertEqual(self.run_check(c.check_session_files, self.good)["status"], c.OK)
         self.assertEqual(self.run_check(c.check_proc_start, self.good)["status"], c.OK)
@@ -410,7 +411,6 @@ class SessionChecks(unittest.TestCase):
         self.assertEqual(r["status"], c.CHANGED)
         self.assertIn("new status value 'thinking'", r["detail"][0])
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "procStart is only compared on Linux")
     def test_wrong_proc_start_fails(self):
         r = self.run_check(c.check_proc_start, dict(self.good, procStart="1"))
         self.assertEqual(r["status"], c.FAIL)
