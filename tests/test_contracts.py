@@ -43,7 +43,8 @@ def own_proc_start():
     if sys.platform.startswith("linux"):
         with open("/proc/self/stat") as fh:
             return fh.read().rsplit(")", 1)[1].split()[19]
-    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True).stdout
+    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True,
+                         env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout
     return " ".join(out.split())
 
 

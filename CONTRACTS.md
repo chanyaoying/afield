@@ -257,8 +257,10 @@ glasses turn, a plain `claude`) have none.
 ### SESS-2
 
 **Assumption:** `procStart` equals the process's start time: field 22 (starttime) of
-`/proc/<pid>/stat` on Linux, and what `ps -o lstart -p <pid>` prints on macOS (`Sun Dec 13 09:21:37
-2026`, whitespace squeezed; seen on macOS, Claude Code 2.1.346). `pid_is_current()` uses it to
+`/proc/<pid>/stat` on Linux, and what `TZ=UTC LC_ALL=C ps -o lstart -p <pid>` prints on macOS (`Sun Dec 13 09:21:37
+2026`, whitespace squeezed; seen on macOS, Claude Code 2.1.346). It is in UTC, not local time: on a Mac in
+Singapore the file said 09:21:36 while the clock said 17:21:36, so a comparison in local time fails
+every session (found on a real Mac, 14 Dec 2026). `pid_is_current()` uses it to
 ignore stale files whose PID was reused.
 **If it breaks:** every session looks dead, and the supervisor tries to reopen all of them.
 **Check:** `check_proc_start`.
