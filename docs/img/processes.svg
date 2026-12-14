@@ -91,13 +91,13 @@
   <text class="small" x="36" y="460">window, on the same phone link</text>
 
   <!-- supervisor to tmux -->
-  <path class="line" d="M795 238 V480 H627" marker-end="url(#ah)"/>
-  <text class="small" x="660" y="270">Each tick it checks the chats</text>
-  <text class="small" x="660" y="288">against the windows. It moves,</text>
-  <text class="small" x="660" y="306">adopts and reopens chats, and</text>
-  <text class="small" x="660" y="324">closes dead or duplicate</text>
-  <text class="small" x="660" y="342">windows.</text>
-  <text class="small" x="660" y="380">Linux only, optional: Even Terminal</text>
-  <text class="small" x="660" y="398">wraps each window's claude for the</text>
-  <text class="small" x="660" y="416">glasses (macOS: not supported).</text>
+  <path class="line" d="M665 238 V480 H627" marker-end="url(#ah)"/>
+  <text class="small" x="685" y="270">Each tick it checks the chats</text>
+  <text class="small" x="685" y="288">against the windows. It moves,</text>
+  <text class="small" x="685" y="306">adopts and reopens chats, and</text>
+  <text class="small" x="685" y="324">closes dead or duplicate</text>
+  <text class="small" x="685" y="342">windows.</text>
+  <text class="small" x="685" y="380">Linux only, optional: Even Terminal</text>
+  <text class="small" x="685" y="398">wraps each window's claude for the</text>
+  <text class="small" x="685" y="416">glasses (macOS: not supported).</text>
 </svg>

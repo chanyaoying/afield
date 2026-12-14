@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d">
   <title id="t">The life of a chat in afield</title>
-  <desc id="d">A chat started on the phone runs as a headless child of the Remote Control server. After it has been idle for 5 seconds the supervisor moves it into a tmux window, and it is then open. If its window dies, the supervisor reopens it, up to 3 attempts, after which it is marked failed. A chat you exit yourself is marked closed. Retiring or forgetting a chat marks it forgotten. Closed, failed and forgotten chats come back with afield reopen, and forgotten ones with the revive option.</desc>
+  <desc id="d">A chat started on the phone runs as a headless child of the Remote Control server. After it has been idle for 5 seconds the supervisor moves it into a tmux window, and it is then open. If its window dies, the supervisor reopens it, up to 3 attempts, after which it is marked failed. A chat you exit yourself is marked closed. Retiring or forgetting a chat, from any state, marks it forgotten and it is never re-adopted. Closed, failed and forgotten chats come back with afield reopen, and forgotten ones with the revive option.</desc>
   <style>
     .bg { fill: #ffffff; }
     .st { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
@@ -26,7 +26,7 @@
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker>
   </defs>
-  <rect class="bg" x="0" y="0" width="960" height="460"/>
+  <rect class="bg" x="0" y="0" width="960" height="400"/>
 
   <rect class="st" x="20" y="40" width="230" height="86" rx="10"/>
   <text class="title" x="36" y="66">Started on the phone</text>
@@ -60,13 +60,10 @@
   <text class="small" x="718" y="106">afield reopen</text>
 
   <!-- retire -> forgotten -->
-  <path class="line" d="M820 126 V232" marker-end="url(#ah)"/>
-  <text class="small" x="832" y="170">afield retire,</text>
-  <text class="small" x="832" y="188">afield forget</text>
-  <rect class="st" x="702" y="234" width="238" height="86" rx="10"/>
+    <rect class="st" x="702" y="234" width="238" height="86" rx="10"/>
   <text class="title" x="718" y="260">forgotten</text>
-  <text class="small" x="718" y="282">kept as a marker, never</text>
-  <text class="small" x="718" y="300">re-adopted: --revive</text>
+  <text class="small" x="718" y="282">from any state: afield retire</text>
+  <text class="small" x="718" y="300">or forget; --revive undoes it</text>
 
   <!-- reboot -->
   <rect class="st" x="20" y="232" width="270" height="130" rx="10"/>
