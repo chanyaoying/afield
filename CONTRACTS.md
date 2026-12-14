@@ -364,8 +364,11 @@ config (both off by default). While one is off, its check (API-1 / API-2) is ski
 
 ### CRED-1
 
-**Assumption:** the OAuth token is at `claudeAiOauth.accessToken` in `~/.claude/.credentials.json`.
-`api_request()` sends it as a Bearer token. The check never prints the token, only key names.
+**Assumption:** the OAuth token is at `claudeAiOauth.accessToken` in `~/.claude/.credentials.json`
+on Linux. On macOS there is no such file: the same JSON is the password of the login Keychain item
+`Claude Code-credentials` (the item exists on the author's Mac, seen 14 Dec 2026), read with
+`security find-generic-password -s "Claude Code-credentials" -w`. The first read from a background
+agent can make macOS ask once; choose "Always Allow". `api_request()` sends the token as a Bearer token. The check never prints the token, only key names.
 **If it breaks:** titles stop updating and archive sync stops; everything else works.
 **Check:** `check_credentials`.
 

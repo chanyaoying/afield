@@ -99,8 +99,9 @@ can pick up its decisions and open items.
 - [SECURITY.md](SECURITY.md): what afield does with your login and files
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
 
-Some optional settings use an undocumented Anthropic API with your Claude login. They are off by
-default; read [At your own risk](docs/configuration.md#at-your-own-risk) before turning them on.
+Three settings use an undocumented Anthropic API with your Claude login. `phone_titles` (window names
+from the app's chat titles) is on by default; `archive_sync` and `retire_archives` are off. Read
+[At your own risk](docs/configuration.md#at-your-own-risk) first; `"phone_titles": false` turns the API off.
 
 ## Licence
 
