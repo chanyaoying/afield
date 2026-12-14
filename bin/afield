@@ -1195,9 +1195,11 @@ ON_LINUX = sys.platform.startswith("linux")  # /proc, cgroups and systemd; macOS
 
 
 def ps_value(pid, column):
-    """One column of `ps -p <pid>` (the way to ask on macOS), or None once the process has gone."""
+    """One column of `ps -p <pid>` (the way to ask on macOS), or None once the process has gone.
+    Times are asked for in UTC and the C locale: Claude Code writes procStart that way (seen on a Mac
+    in Singapore: file 09:21:36, local clock 17:21:36), and a user's locale changes the word order."""
     try:
-        out = subprocess.run(["ps", "-o", f"{column}=", "-p", str(int(pid))],
+        out = subprocess.run(["ps", "-o", f"{column}=", "-p", str(int(pid))], env=dict(os.environ, TZ="UTC", LC_ALL="C"),
                              capture_output=True, text=True, timeout=5).stdout.strip()
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
@@ -1228,7 +1230,7 @@ def parent_pid(pid):
 
 def proc_start(pid):
     """When the process started, as Claude Code writes it into its session file as procStart:
-    field 22 of /proc/<pid>/stat on Linux, `ps -o lstart` ("Sun Dec 13 09:21:37 2026") on macOS.
+    field 22 of /proc/<pid>/stat on Linux, `ps -o lstart` in UTC ("Sun Dec 13 09:21:37 2026") on macOS.
     None once the process has gone."""
     if ON_LINUX:
         try:

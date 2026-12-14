@@ -880,6 +880,27 @@ class ProcessHelpers(unittest.TestCase):
         with mock.patch.object(rc, "ON_LINUX", False), mock.patch.object(rc, "ps_value", return_value=None):
             self.assertFalse(rc.pid_is_current(2**22 + 12345, None))
 
+    def test_ps_is_asked_for_utc_in_the_c_locale(self):
+        # Found on a Mac in Singapore: procStart said 09:21:36 and the local clock 17:21:36, so every
+        # session failed SESS-2 and moving chats was paused. A user's locale also reorders the words.
+        seen = {}
+
+        def fake_run(args, **kw):
+            seen.update(kw["env"])
+            return mock.Mock(stdout="Mon Dec 14 09:21:36 2026\n")
+        with mock.patch.object(rc.subprocess, "run", fake_run), \
+                mock.patch.dict(os.environ, {"TZ": "Asia/Singapore", "LC_ALL": "en_SG.UTF-8"}):
+            self.assertEqual(rc.ps_value(1, "lstart"), "Mon Dec 14 09:21:36 2026")
+        self.assertEqual((seen["TZ"], seen["LC_ALL"]), ("UTC", "C"))
+
+    @unittest.skipUnless(shutil.which("ps"), "needs ps")
+    def test_ps_start_time_ignores_the_users_time_zone(self):
+        with mock.patch.dict(os.environ, {"TZ": "Asia/Singapore", "LC_ALL": "en_SG.UTF-8"}):
+            local = rc.ps_value(os.getpid(), "lstart")
+        with mock.patch.dict(os.environ, {"TZ": "UTC", "LC_ALL": "C"}):
+            utc = rc.ps_value(os.getpid(), "lstart")
+        self.assertEqual(local, utc)
+
     def test_this_process_start_time_is_current_on_this_platform(self):
         self.assertTrue(rc.pid_is_current(os.getpid(), rc.proc_start(os.getpid())))
         self.assertFalse(rc.pid_is_current(os.getpid(), "not a start time"))
