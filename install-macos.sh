@@ -82,4 +82,9 @@ if pmset -g 2>/dev/null | awk '$1 == "sleep" && $2 != 0 { found = 1 } END { exit
   echo "NOTE: this Mac sleeps, and sessions stop while it does. For an always-on Mac:" >&2
   echo "      sudo pmset -a sleep 0 (or System Settings > Energy > Prevent automatic sleeping)." >&2
 fi
+# One-time steps that Claude Code asks for at a keyboard (folder trust, "Enable Remote Control?").
+if ! python3 -I "$REPO/bin/afield" setup-check && [ -t 0 ]; then
+  printf "Answer the Remote Control question now? [Y/n] "; read -r reply
+  case "$reply" in n|N) ;; *) python3 -I "$REPO/bin/afield" enable-remote-control ;; esac
+fi
 python3 -I "$REPO/bin/afield" doctor | tail -3 || echo "a contract failed: see afield doctor and CONTRACTS.md" >&2

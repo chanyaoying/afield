@@ -190,6 +190,9 @@ modifies, patches or redistributes Claude Code.
 - `sdk-ts` (the glasses entrypoint)
 - `ccr-byoc-2025-07-29` (the API beta header)
 - `/v1/sessions`
+- `Enable Remote Control?` (the server's one-time question; macOS setup and `afield status` look for it in
+  the server log) and `hasTrustDialogAccepted` (the key in `~/.claude.json` that `folder_trusted` reads).
+  Both only drive setup hints; nothing is paused if they change.
 
 This catches a rename in the version you are about to install, before any file is written in the
 new shape: run it with `--candidate`.

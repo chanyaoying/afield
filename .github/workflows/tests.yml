@@ -23,9 +23,8 @@ jobs:
       - run: bash -n install.sh && bash -n uninstall.sh && bash -n install-macos.sh && bash -n uninstall-macos.sh
 
   unit-macos:
-    # macOS port (branch macos-port): shows which tests the Linux-only code breaks. Not required yet.
+    # The macOS port runs the same unit and contract tests as Linux; a failure here blocks like any other.
     runs-on: macos-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

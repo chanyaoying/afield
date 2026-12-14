@@ -2,6 +2,7 @@
 """Decision tests for the afield supervisor. Run: python3 -I test_afield.py"""
 import importlib.machinery
 import importlib.util
+import io
 import json
 import subprocess
 import os
@@ -1029,6 +1030,62 @@ class PlatformWords(unittest.TestCase):
         self.assertEqual(cmd[1:2], ["-I"])
         self.assertIn("remember", cmd)
         self.assertIs(kw["start_new_session"], True)
+
+
+class OneTimeSetup(unittest.TestCase):
+    """The two questions Claude Code asks at a keyboard, which launchd cannot answer."""
+    # The log text a Mac wrote while the server kept exiting at the question (14 Dec 2026).
+    STUCK = ("Take this session with you and pick up right where you left off on any device.\n\n"
+             "Enable Remote Control? (y/n) \nRemote Control did not start: \"Enable Remote Control?\" got no answer. "
+             "Run `claude remote-control` at a terminal and answer y once; it won't ask again.\n")
+    UP = ("[2026-12-14T09:31:10.863Z] Serving /Users/me/afield-chats · Spawn mode: same-dir\n"
+          "[2026-12-14T09:31:10.870Z] Ready\n")
+
+    def test_the_question_is_pending_while_the_server_keeps_stopping_at_it(self):
+        self.assertTrue(rc.remote_control_prompt_pending(self.STUCK * 3))
+
+    def test_it_is_not_pending_once_the_server_is_ready(self):
+        self.assertFalse(rc.remote_control_prompt_pending(self.STUCK + self.UP))
+        self.assertFalse(rc.remote_control_prompt_pending(self.UP))
+        self.assertFalse(rc.remote_control_prompt_pending(""))
+
+    def test_a_later_stop_at_the_question_counts_again(self):
+        self.assertTrue(rc.remote_control_prompt_pending(self.UP + self.STUCK))
+
+    def test_folder_trust_comes_from_the_folder_or_a_parent(self):
+        home = os.path.realpath(tempfile.mkdtemp())
+        sub = os.path.join(home, "chats", "a")
+        os.makedirs(sub)
+        yes = {"projects": {os.path.join(home, "chats"): {"hasTrustDialogAccepted": True}}}
+        self.assertTrue(rc.folder_trusted(os.path.join(home, "chats"), yes))
+        self.assertTrue(rc.folder_trusted(sub, yes))
+        self.assertFalse(rc.folder_trusted(home, yes))
+        self.assertFalse(rc.folder_trusted(sub, {"projects": {os.path.join(home, "chats"): {"hasTrustDialogAccepted": False}}}))
+
+    def test_odd_claude_json_never_counts_as_trust(self):
+        for data in ({}, None, [], {"projects": None}, {"projects": {"/x": "yes"}}, {"projects": []}):
+            self.assertFalse(rc.folder_trusted("/x", data))
+
+    def test_setup_check_says_what_is_missing_and_exits_3_when_the_server_waits(self):
+        with tempfile.TemporaryDirectory() as d:
+            claude_json, log = os.path.join(d, "claude.json"), os.path.join(d, "afield.log")
+            with open(log, "w") as fh:
+                fh.write(self.STUCK)
+            err = io.StringIO()
+            with mock.patch.object(rc, "CLAUDE_JSON", claude_json), mock.patch.object(rc, "MAC_LOGS", d), \
+                    mock.patch.object(rc, "SERVED_DIR", d), mock.patch("sys.stderr", err):
+                self.assertEqual(rc.cmd_setup_check(wait=0), 3)
+            self.assertIn("trust this folder", err.getvalue())
+            self.assertIn("afield enable-remote-control", err.getvalue())
+            with open(log, "w") as fh:
+                fh.write(self.UP)
+            with open(claude_json, "w") as fh:
+                json.dump({"projects": {os.path.realpath(d): {"hasTrustDialogAccepted": True}}}, fh)
+            err = io.StringIO()
+            with mock.patch.object(rc, "CLAUDE_JSON", claude_json), mock.patch.object(rc, "MAC_LOGS", d), \
+                    mock.patch.object(rc, "SERVED_DIR", d), mock.patch("sys.stderr", err):
+                self.assertEqual(rc.cmd_setup_check(wait=0), 0)
+            self.assertEqual(err.getvalue(), "")
 
 
 class LaunchAgents(unittest.TestCase):

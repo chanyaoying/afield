@@ -314,7 +314,7 @@ def check_summary_flags(ctx):
 
 
 BINARY_NAMES = ["bridgeSessionId", "procStart", "statusUpdatedAt", "sessionId", "bridge-session",
-                "sdk-ts", "ccr-byoc-2025-07-29", "/v1/sessions"]
+                "sdk-ts", "ccr-byoc-2025-07-29", "/v1/sessions", "Enable Remote Control?", "hasTrustDialogAccepted"]
 
 
 @contract("BIN-1", "static", "the claude binary still uses the field names afield reads",

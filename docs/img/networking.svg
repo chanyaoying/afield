@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" width="960" height="600" role="img" aria-labelledby="t d">
+  <title id="t">How the phone, the terminal and the glasses reach the machine that runs afield</title>
+  <desc id="d">The machine that runs afield connects out to the Anthropic cloud, and the Claude app on the phone connects to the cloud too, so nothing on the machine listens for the phone. A terminal reaches the machine over SSH and attaches to tmux. On Linux only, the Even app on the phone connects directly to the machine over HTTP on the Even port, which on the machine is answered by the afield glasses proxy in front of Even Terminal.</desc>
+  <style>
+    .bg { fill: #ffffff; }
+    .box { fill: #f3f4f6; stroke: #6b7280; stroke-width: 1.5; }
+    .inner { fill: #ffffff; stroke: #9ca3af; stroke-width: 1; }
+    .linux { fill: #fff7e6; stroke: #b45309; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .cloud { fill: #e8f0fe; stroke: #3b6fd4; stroke-width: 1.5; }
+    .line { stroke: #374151; stroke-width: 2; fill: none; }
+    .lineL { stroke: #b45309; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+    .head { fill: #374151; }
+    .headL { fill: #b45309; }
+    text { font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #111827; font-size: 14px; }
+    .title { font-weight: 600; font-size: 15px; }
+    .small { font-size: 12.5px; fill: #374151; }
+    .tag { font-size: 12.5px; fill: #92400e; font-weight: 600; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .box { fill: #161b22; stroke: #8b949e; }
+      .inner { fill: #0d1117; stroke: #6e7681; }
+      .linux { fill: #2a1f0a; stroke: #e3a548; }
+      .cloud { fill: #15233f; stroke: #6ea0ff; }
+      .line { stroke: #c9d1d9; }
+      .lineL { stroke: #e3a548; }
+      .head { fill: #c9d1d9; }
+      .headL { fill: #e3a548; }
+      text { fill: #e6edf3; }
+      .small { fill: #b6c0cc; }
+      .tag { fill: #f0b866; }
+    }
+  </style>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="head"/></marker>
+    <marker id="ahL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" class="headL"/></marker>
+  </defs>
+  <rect class="bg" x="0" y="0" width="960" height="600"/>
+
+  <!-- Anthropic cloud -->
+  <rect class="cloud" x="330" y="20" width="300" height="70" rx="12"/>
+  <text class="title" x="480" y="50" text-anchor="middle">Anthropic cloud</text>
+  <text class="small" x="480" y="72" text-anchor="middle">Remote Control relay</text>
+
+  <!-- Phone -->
+  <rect class="box" x="20" y="150" width="210" height="80" rx="10"/>
+  <text class="title" x="125" y="182" text-anchor="middle">Phone</text>
+  <text class="small" x="125" y="204" text-anchor="middle">Claude app (Code tab)</text>
+
+  <!-- Machine -->
+  <rect class="box" x="380" y="170" width="560" height="410" rx="12"/>
+  <text class="title" x="400" y="196">Always-on machine (Linux server or Mac)</text>
+  <rect class="inner" x="400" y="212" width="250" height="124" rx="8"/>
+  <text class="title" x="415" y="236">tmux, one window per chat</text>
+  <text class="small" x="415" y="258">claude --remote-control</text>
+  <text class="small" x="415" y="278">afield attaches you to it</text>
+  <rect class="inner" x="670" y="212" width="250" height="56" rx="8"/>
+  <text class="title" x="685" y="236">Remote Control server</text>
+  <text class="small" x="685" y="256">starts phone-made chats</text>
+  <rect class="inner" x="670" y="280" width="250" height="56" rx="8"/>
+  <text class="title" x="685" y="304">Supervisor</text>
+  <text class="small" x="685" y="324">moves chats into windows</text>
+
+  <!-- Linux-only glasses path on the machine -->
+  <rect class="linux" x="400" y="380" width="520" height="180" rx="10"/>
+  <text class="tag" x="415" y="404">LINUX ONLY (not supported on macOS)</text>
+  <rect class="inner" x="415" y="418" width="230" height="64" rx="8"/>
+  <text class="title" x="430" y="442">afield glasses proxy</text>
+  <text class="small" x="430" y="464">listens on the Even port (3456)</text>
+  <rect class="inner" x="685" y="418" width="220" height="64" rx="8"/>
+  <text class="title" x="700" y="442">Even Terminal</text>
+  <text class="small" x="700" y="464">127.0.0.1 only, wraps chats</text>
+  <path class="lineL" d="M645 450 H683" marker-end="url(#ahL)"/>
+  <text class="small" x="415" y="508">The proxy passes on token-checked /api/ requests only.</text>
+  <text class="small" x="415" y="528">Keep its address on a private network, never the public internet.</text>
+
+  <!-- Desktop / laptop -->
+  <rect class="box" x="10" y="230" width="190" height="80" rx="10"/>
+  <text class="title" x="105" y="262" text-anchor="middle">Desktop or laptop</text>
+  <text class="small" x="105" y="284" text-anchor="middle">terminal</text>
+
+  <!-- Glasses (Linux only) -->
+  <rect class="linux" x="10" y="340" width="190" height="64" rx="10"/>
+  <text class="title" x="105" y="368" text-anchor="middle">Even G2 glasses</text>
+  <text class="tag" x="105" y="390" text-anchor="middle">Linux only</text>
+  <rect class="linux" x="10" y="418" width="190" height="64" rx="10"/>
+  <text class="title" x="105" y="446" text-anchor="middle">Even app on phone</text>
+  <text class="small" x="105" y="468" text-anchor="middle">glasses pair with it</text>
+  <path class="lineL" d="M105 404 V416" marker-start="url(#ahL)" marker-end="url(#ahL)"/>
+
+  <!-- Machine connects OUT to the cloud -->
+  <path class="line" d="M500 170 V92" marker-end="url(#ah)"/>
+  <text class="small" x="512" y="118">The machine connects out:</text>
+  <text class="small" x="512" y="137">chat messages and replies.</text>
+  <text class="small" x="512" y="156">Nothing on it listens for this.</text>
+
+  <!-- Phone to the cloud -->
+  <path class="line" d="M105 150 V55 H328" marker-end="url(#ah)"/>
+  <text class="small" x="117" y="104">The Claude app</text>
+  <text class="small" x="117" y="123">connects to Anthropic.</text>
+
+  <!-- SSH -->
+  <path class="line" d="M202 270 H378" marker-end="url(#ah)"/>
+  <text class="small" x="212" y="244">SSH: you open it.</text>
+  <text class="small" x="212" y="262">Attach to tmux.</text>
+
+  <!-- Even app to the proxy -->
+  <path class="lineL" d="M202 450 H413" marker-end="url(#ahL)"/>
+  <text class="small" x="210" y="426">HTTP + Even token.</text>
+  <text class="small" x="210" y="443">The Even app opens it.</text>
+  <text class="small" x="210" y="474">The phone must reach</text>
+  <text class="small" x="210" y="492">the machine, e.g. over</text>
+  <text class="small" x="210" y="510">Tailscale or the LAN.</text>
+</svg>
