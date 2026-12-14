@@ -8,6 +8,11 @@ always-on Mac is supported experimentally: see [macOS](macos.md) and the README'
 few systemd user services, and you then reach your Claude Code chats from a terminal, the Claude
 phone app and, optionally, Even G2 glasses.
 
+**Shortcut:** `python3 bin/afield setup` (after step 3) does steps 1, 4 and 5 for you: it checks
+what you need, shows the plan, asks, runs `install.sh` and `afield doctor`. `--dry-run` only
+shows the plan. To have Claude Code do it, give it [INSTALL-WITH-CLAUDE.md](INSTALL-WITH-CLAUDE.md).
+See [Commands](commands.md#guided-install).
+
 ## 1. Check what you need
 
 | Need | Why | Check |

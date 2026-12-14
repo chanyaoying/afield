@@ -21,6 +21,25 @@ afield retire [name|id]      stop keeping a chat: close its window 5 s later, ar
 In tmux: `Ctrl-b n` / `Ctrl-b p` for the next or previous chat, `Ctrl-b w` to pick one from a list,
 and `Ctrl-b d` to leave. Chats keep running when you leave.
 
+## Guided install
+
+```
+afield setup                 check what you need, show the plan, ask, then install (Linux and macOS)
+afield setup --dry-run       only show the plan; change nothing
+afield setup --json          the plan as JSON, for agents; change nothing
+afield setup --yes           accept the defaults and ask nothing (still prints the plan)
+afield setup --dir <folder>  the folder chats run in (default: the current setting; never the repo clone)
+afield setup --with-even     also install the Even G2 glasses support (Linux only; refused on macOS)
+afield setup --without-even  remove it
+```
+
+It runs `install.sh` with the right flags, so it changes nothing `install.sh` would not, and it
+never runs `sudo` or installs packages: it prints the command for you. Steps already done say so.
+Exit status: 0 done (or the plan is fine, with `--dry-run`/`--json`); 1 a step failed; 2 wrong
+options; 3 a prerequisite is missing, nothing changed; 4 installed, steps for you remain (folder
+trust, the Remote Control answer); 5 you declined. See
+[INSTALL-WITH-CLAUDE.md](INSTALL-WITH-CLAUDE.md) for the agent version.
+
 ## Bringing chats back
 
 ```

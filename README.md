@@ -65,12 +65,17 @@ Python 3.10+, and Claude Code signed in with a plan that includes Remote Control
 ```sh
 git clone https://github.com/chanyaoying/afield.git ~/Projects/afield
 cd ~/Projects/afield
-./install.sh                    # add --with-even for the Even G2 glasses
+python3 bin/afield setup        # shows a plan, asks, then installs (Linux and macOS)
 afield new "My first chat"      # a chat with its own window and phone link
 afield                          # attach; Ctrl-b d leaves it running
 ```
 
-The [installation guide](docs/install.md) goes through each step, including what to check first.
+`afield setup` checks what you need, prints the exact fix for anything missing, shows the whole
+plan before it changes anything and can be run again. `python3 bin/afield setup --dry-run` only
+shows the plan. To let Claude Code do it, give it
+[docs/INSTALL-WITH-CLAUDE.md](docs/INSTALL-WITH-CLAUDE.md). The classic way, `./install.sh`
+(`--with-even` for the Even G2 glasses), still works. The [installation guide](docs/install.md)
+goes through each step, including what to check first.
 
 ## macOS
 
