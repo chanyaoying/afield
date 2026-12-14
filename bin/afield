@@ -96,7 +96,7 @@ CONFIG_DEFAULTS = {
     "defer_above_gb": 5,           # no more reopens once the sessions use this much
     "idle_seconds": 5,             # idle this long before a session is moved, adopted or relaunched
     # These call Anthropic's undocumented sessions API (beta), which can change.
-    "archive_sync": False,         # archiving a chat in the app retires it here
+    "archive_sync": True,          # archiving a chat in the app retires it here
     "retire_archives": False,      # `afield retire` also archives the chat in the app
     "retire_saves_memory": True,   # retiring a chat writes a short note on it into Claude Code's memory
     "phone_titles": True,          # name windows after the chat's title in the app

@@ -166,7 +166,7 @@ can pick up its decisions and open items.
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
 
 Three settings use an undocumented Anthropic API with your Claude login. `phone_titles` (window names
-from the app's chat titles) is on by default; `archive_sync` and `retire_archives` are off. Read
+from the app's chat titles) and `archive_sync` (archiving a chat in the app retires it here) are on by default; `retire_archives` is off. Read
 [At your own risk](docs/configuration.md#at-your-own-risk) first; `"phone_titles": false` turns the API off.
 
 ## Licence

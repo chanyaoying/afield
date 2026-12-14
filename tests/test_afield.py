@@ -1221,10 +1221,10 @@ class Config(unittest.TestCase):
         config, problems = rc.load_config(os.path.join(tempfile.mkdtemp(), "missing.json"))
         self.assertEqual((config, problems), (rc.CONFIG_DEFAULTS, []))
 
-    def test_only_phone_titles_uses_the_unofficial_api_by_default(self):
-        self.assertFalse(rc.CONFIG_DEFAULTS["archive_sync"])
+    def test_phone_titles_and_archive_sync_are_on_by_default_and_retire_archives_is_not(self):
         self.assertFalse(rc.CONFIG_DEFAULTS["retire_archives"])
-        self.assertTrue(rc.CONFIG_DEFAULTS["phone_titles"])  # the user's choice, 14 Dec 2026
+        self.assertTrue(rc.CONFIG_DEFAULTS["phone_titles"])  # the owner's choice, 14 Dec 2026
+        self.assertTrue(rc.CONFIG_DEFAULTS["archive_sync"])  # likewise
         self.assertEqual(rc.CONFIG_DEFAULTS["auto_trust_dirs"], [])
 
     def test_values_override_the_defaults(self):

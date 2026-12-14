@@ -23,7 +23,7 @@ shown by `afield status`.
 | `memory_max_gb` | `8` | hard memory cap for all sessions together (`afield.slice`; soft limit at 75%). Linux only: macOS has no slice, so nothing is capped (`afield status` still prints it as the size in "memory x of N GB") |
 | `defer_above_gb` | `5` | no more reopens once the sessions use this much (on macOS, the resident memory of the processes under the server and tmux agents) |
 | `idle_seconds` | `5` | idle this long before a session is moved, adopted or relaunched |
-| `archive_sync` | `false` | archiving a chat in the app retires it here |
+| `archive_sync` | `true` | archiving a chat in the app retires it here |
 | `phone_titles` | `true` | name windows after the chat's title in the app (see [At your own risk](#at-your-own-risk)) |
 | `retire_archives` | `false` | `afield retire` also archives the chat in the app (see [At your own risk](#at-your-own-risk)) |
 | `retire_saves_memory` | `true` | retiring a chat writes a short note on it into Claude Code's memory (see [below](#notes-on-retired-chats)) |
@@ -82,9 +82,9 @@ How the note is written:
 > `Claude Code-credentials` Keychain item; the first read can make macOS ask once, choose "Always Allow"). That API is
 > not public, can change or disappear without notice, and using your login from a tool other than
 > Claude Code may not be allowed by the terms that apply to your account. Check them before you
-> turn any of these on. `phone_titles` is **on by default**; `archive_sync` and `retire_archives` are
+> turn any of these on. `phone_titles` and `archive_sync` are **on by default**; `retire_archives` is
 > off. With all three off, afield never calls that API and never reads the token (set
-> `"phone_titles": false` for that). `afield doctor` checks the API (API-1, API-2) only while one is on.
+> `"phone_titles": false` and `"archive_sync": false` for that). `afield doctor` checks the API (API-1, API-2) only while one is on.
 
 With everything off, `afield retire` closes the window and stops tracking the chat, and you
 archive it in the app yourself.
