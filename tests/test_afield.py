@@ -1847,5 +1847,285 @@ class NewTitle(unittest.TestCase):
         self.assertIn("cannot start with '-'", str(cm.exception))
 
 
+GOOD_FACTS = dict(claude="/c/claude", tmux="/c/tmux", node="/c/npm", python_ok=True, session=True, login="ok",
+                  package_manager="apt", served_dir="~/afield", installed=False, even_linked=False,
+                  linger=False, claude_json={}, rc_done=False, always_on=False)
+REPO = "/r/afield"
+
+
+def plan_for(platform="linux", facts=None, **answers):
+    answers.setdefault("dir", "~/afield")
+    return rc.build_setup_plan(platform, answers, dict(GOOD_FACTS, **(facts or {})), REPO)
+
+
+def by_id(plan):
+    return {s["id"]: s for s in plan}
+
+
+class SetupArgs(unittest.TestCase):
+    def test_flags(self):
+        o = rc.parse_setup_args(["--yes", "--dry-run", "--json", "--dir", "/x", "--with-even"])
+        self.assertEqual((o["yes"], o["dry_run"], o["json"], o["dir"], o["even"]), (True, True, True, "/x", "install"))
+        self.assertEqual(rc.parse_setup_args(["--dir=/y", "--without-even"])["even"], "remove")
+        self.assertEqual(rc.parse_setup_args([])["even"], "keep")
+
+    def test_bad_flags(self):
+        for bad in (["--nope"], ["--dir"], ["--dir", "--yes"], ["--with-even", "--without-even"]):
+            with self.assertRaises(ValueError):
+                rc.parse_setup_args(bad)
+
+    def test_even_is_refused_on_macos(self):
+        self.assertIn("not supported on macOS", rc.setup_answers_error("macos", dict(even="install")))
+        self.assertIsNone(rc.setup_answers_error("linux", dict(even="install")))
+        self.assertIsNone(rc.setup_answers_error("macos", dict(even="remove")))
+
+    def test_default_dir_avoids_the_repo_clone(self):
+        home = tempfile.mkdtemp()
+        repo = os.path.join(home, "afield")
+        os.mkdir(repo)
+        self.assertEqual(rc.setup_default_dir(repo, repo, home), "~/afield-chats")
+        self.assertEqual(rc.setup_default_dir(repo + "/sub", repo, home), "~/afield-chats")
+        self.assertEqual(rc.setup_default_dir("~/chats", repo, home), "~/chats")
+        self.assertIn("repo clone", rc.setup_dir_warning(repo, repo, "macos"))
+        self.assertIsNone(rc.setup_dir_warning("/elsewhere", repo, "macos"))
+
+
+class SetupPlan(unittest.TestCase):
+    def test_fresh_linux(self):
+        p = by_id(plan_for())
+        self.assertEqual([s["id"] for s in plan_for()][-5:], ["even", "install", "trust", "linger", "doctor"])
+        self.assertEqual(p["install"]["state"], "todo")
+        self.assertEqual(p["install"]["command"], "/r/afield/install.sh")
+        self.assertEqual(p["install"]["args"], [])
+        self.assertTrue(p["linger"]["sudo"] and p["linger"]["optional"])
+        self.assertNotIn("remote-control", p)
+        self.assertEqual(p["even"]["state"], "skipped")
+        self.assertEqual(rc.setup_missing(plan_for()), [])
+
+    def test_fresh_macos(self):
+        p = by_id(plan_for("macos"))
+        self.assertEqual(p["remote-control"]["state"], "todo")
+        self.assertEqual(p["remote-control"]["command"], "afield enable-remote-control")
+        self.assertTrue(p["always-on"]["system"])
+        self.assertNotIn("linger", p)
+        self.assertEqual(p["install"]["args"], [])
+
+    def test_macos_never_passes_even_flags(self):
+        self.assertEqual(rc.setup_install_flags("macos", "remove"), [])
+        self.assertEqual(by_id(plan_for("macos", even="install"))["even"]["state"], "unsupported")
+
+    def test_even_flags_on_linux(self):
+        self.assertEqual(by_id(plan_for(even="install", facts=dict(even_version="0.10.5")))["install"]["args"], ["--with-even"])
+        self.assertEqual(by_id(plan_for(even="remove"))["install"]["args"], ["--without-even"])
+
+    def test_everything_already_done(self):
+        facts = dict(installed=True, linger=True, claude_json={"projects": {os.path.realpath("/srv/chats"): {"hasTrustDialogAccepted": True}}},
+                     served_dir="/srv/chats")
+        p = by_id(plan_for(facts=facts, dir="/srv/chats"))
+        for k in ("served-dir", "install", "trust", "linger"):
+            self.assertEqual(p[k]["state"], "done", k)
+        self.assertEqual(p["doctor"]["state"], "todo")
+        mac = by_id(plan_for("macos", facts=dict(facts, rc_done=True, always_on=True), dir="/srv/chats"))
+        self.assertEqual([k for k in ("remote-control", "always-on") if mac[k]["state"] != "done"], [])
+
+    def test_changed_folder_or_even_makes_install_todo(self):
+        facts = dict(installed=True, served_dir="/old")
+        self.assertEqual(by_id(plan_for(facts=facts, dir="/new"))["install"]["state"], "todo")
+        facts = dict(installed=True, served_dir="/new", even_linked=True)
+        self.assertEqual(by_id(plan_for(facts=facts, dir="/new", even="remove"))["install"]["state"], "todo")
+        self.assertEqual(by_id(plan_for(facts=facts, dir="/new"))["install"]["state"], "done")
+
+    def test_missing_prerequisites_with_fixes(self):
+        bare = dict(claude=None, tmux=None, python_ok=False, session=False, login="signed_out", node=None)
+        miss = {s["id"]: s["fix"] for s in rc.setup_missing(plan_for(facts=bare))}
+        self.assertEqual(sorted(miss), ["check-claude", "check-login", "check-python", "check-session", "check-tmux"])
+        self.assertEqual(miss["check-tmux"], "sudo apt install tmux")
+        self.assertIn("claude auth login", miss["check-login"])
+        mac = {s["id"]: s["fix"] for s in rc.setup_missing(plan_for("macos", facts=bare))}
+        self.assertEqual(mac["check-tmux"], "brew install tmux node python@3.12")
+        self.assertEqual(mac["check-python"], "brew install tmux node python@3.12")
+        self.assertEqual(mac["check-claude"], "brew install tmux node python@3.12 && npm install -g @anthropic-ai/claude-code")
+        self.assertEqual(rc.setup_missing(plan_for(facts=dict(login="soon"))), [])
+        fedora = {s["id"]: s["fix"] for s in rc.setup_missing(plan_for(facts=dict(tmux=None, package_manager="dnf")))}
+        self.assertEqual(fedora["check-tmux"], "sudo dnf install tmux")
+
+    def test_even_needs_the_right_version_only_when_asked(self):
+        self.assertEqual(rc.setup_missing(plan_for(facts=dict(even_version="0.20.1"))), [])
+        miss = rc.setup_missing(plan_for(even="install", facts=dict(even_version="0.20.1")))
+        self.assertEqual([s["id"] for s in miss], ["check-even-terminal"])
+        self.assertIn("even-terminal@0.10.5", miss[0]["fix"])
+
+    def test_folder_trust_is_read_for_the_chosen_folder(self):
+        data = {"projects": {"/home/u": {"hasTrustDialogAccepted": True}}}
+        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir="/home/u/chats"))["trust"]["state"], "done")
+        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir="/elsewhere"))["trust"]["state"], "todo")
+
+    def test_text_and_json_shapes(self):
+        plan = plan_for(facts=dict(tmux=None))
+        text = rc.setup_plan_text("linux", dict(dir="~/afield"), plan)
+        self.assertIn("[todo] tmux is installed", text)
+        self.assertIn("fix: sudo apt install tmux", text)
+        self.assertIn("needs sudo", text)
+        js = rc.setup_plan_json("linux", dict(dir="~/afield", even="keep"), plan)
+        self.assertEqual((js["prerequisites_ok"], js["missing"]), (False, ["check-tmux"]))
+        self.assertEqual(set(js["steps"][0]), {"id", "title", "changes", "kind", "state", "sudo", "system", "optional", "command", "fix", "args"})
+        json.dumps(js)
+
+
+class SetupFacts(unittest.TestCase):
+    def facts(self, platform="linux", have=("claude", "tmux", "npm", "systemctl"), results=None, **kw):
+        home = tempfile.mkdtemp()
+        calls = []
+
+        def which(name, path=None):
+            return f"/bin/{name}" if name in have else None
+
+        def run(cmd, **k):
+            calls.append(cmd)
+            out = (results or {}).get(cmd[0] if cmd[0] != "systemctl" else "systemctl", (0, ""))
+            return subprocess.CompletedProcess(cmd, out[0], out[1], "")
+        with mock.patch.object(rc, "read_login", return_value={"loggedIn": True, "loginExpiresAt": "2999-01-01T00:00:00Z"}):
+            f = rc.gather_setup_facts(platform, REPO, which=which, run=run, home=home, served_dir="/s", claude_json={}, log_text="", **kw)
+        return f, calls
+
+    def test_linux_everything_present(self):
+        f, calls = self.facts(results={"loginctl": (0, "yes\n")})
+        self.assertEqual((f["claude"], f["tmux"], f["session"], f["login"], f["linger"]), ("/bin/claude", "/bin/tmux", True, "ok", True))
+        self.assertTrue(f["python_ok"])
+        self.assertFalse(f["installed"])
+
+    def test_missing_pieces_are_detected(self):
+        f, _ = self.facts(have=(), results={"systemctl": (1, "")})
+        self.assertEqual((f["claude"], f["tmux"], f["session"], f["login"]), (None, None, False, None))
+        f, _ = self.facts(results={"systemctl": (1, "")})
+        self.assertFalse(f["session"])
+        f, _ = self.facts(py=(3, 8, 0))
+        self.assertFalse(f["python_ok"])
+
+    def test_macos_session_and_always_on(self):
+        f, calls = self.facts("macos", have=("claude", "tmux", "brew"), results={
+            "defaults": (0, "someone\n"), "pmset": (0, " sleep 10\n displaysleep 5\n")})
+        self.assertTrue(f["session"])
+        self.assertFalse(f["always_on"])  # still sleeps
+        self.assertEqual(f["package_manager"], "brew")
+        self.assertIn(["launchctl", "print", f"gui/{os.getuid()}"], calls)
+        f, _ = self.facts("macos", results={"defaults": (0, "someone\n"), "pmset": (0, " sleep 0\n")})
+        self.assertTrue(f["always_on"])
+
+    def test_only_reads_commands(self):
+        _, calls = self.facts(results={"loginctl": (0, "no\n")})
+        for cmd in calls:
+            self.assertIn(cmd[0], ("systemctl", "loginctl"))
+            self.assertNotIn("sudo", cmd)
+
+
+class SetupRun(unittest.TestCase):
+    """cmd_setup with a fake system: nothing real is read or run."""
+    def go(self, args, platform="linux", facts=None, answers=(), tty=False, runs=None):
+        runs = [] if runs is None else runs
+        out, asked = [], []
+        replies = list(answers)
+
+        def ask(question, default):
+            asked.append(question)
+            return replies.pop(0) if replies else default
+        code = rc.cmd_setup(args, platform=platform, repo=REPO,
+                            gather=lambda p, r: dict(GOOD_FACTS, **(facts or {})),
+                            ask=ask, run=lambda cmd: runs.append(cmd) or 0, out=out.append, stdin_tty=tty)
+        return code, "\n".join(out), runs, asked
+
+    def test_dry_run_changes_nothing(self):
+        code, out, runs, asked = self.go(["--dry-run"])
+        self.assertEqual((code, runs, asked), (0, [], []))
+        self.assertIn("Dry run: nothing was changed.", out)
+
+    def test_json_changes_nothing_even_with_yes(self):
+        code, out, runs, _ = self.go(["--json", "--yes"])
+        self.assertEqual((code, runs), (0, []))
+        self.assertTrue(json.loads(out)["prerequisites_ok"])
+
+    def test_missing_prerequisite_exit_codes(self):
+        bad = dict(tmux=None)
+        for args in (["--dry-run"], ["--yes"], ["--json"]):
+            code, out, runs, _ = self.go(args, facts=bad)
+            self.assertEqual((code, runs), (3, []), args)
+        self.assertIn("sudo apt install tmux", out)
+
+    def test_yes_runs_the_steps_in_order_and_asks_nothing(self):
+        code, out, runs, asked = self.go(["--yes", "--dir", "/srv/chats"])
+        self.assertEqual(asked, [])
+        self.assertEqual([r[-1] if r[-1] in ("doctor",) else r[0] if r[0].endswith("install.sh") else "config" for r in runs],
+                         ["config", "/r/afield/install.sh", "doctor"])
+        self.assertEqual(runs[0][-4:], ["config", "set", "served_dir", "/srv/chats"])
+        self.assertEqual(code, 4)  # the trust step is left to the user
+        self.assertIn("for you: cd /srv/chats && claude", out)
+        self.assertIn("afield new", out)
+
+    def test_yes_when_everything_is_done_runs_only_doctor(self):
+        facts = dict(installed=True, served_dir="/srv", linger=True,
+                     claude_json={"projects": {"/srv": {"hasTrustDialogAccepted": True}}})
+        code, out, runs, _ = self.go(["--yes", "--dir", "/srv"], facts=facts)
+        self.assertEqual(code, 0)
+        self.assertEqual([r[-1] for r in runs], ["doctor"])
+        self.assertIn("Verified: afield doctor passed.", out)
+
+    def test_even_refused_on_macos_before_anything(self):
+        code, out, runs, _ = self.go(["--with-even", "--yes"], platform="macos")
+        self.assertEqual((code, runs), (2, []))
+
+    def test_even_flag_reaches_install_on_linux(self):
+        _, _, runs, _ = self.go(["--yes", "--with-even"], facts=dict(even_version="0.10.5"))
+        self.assertIn(["/r/afield/install.sh", "--with-even"], runs)
+
+    def test_a_failed_step_stops_the_rest(self):
+        runs = []
+        out = []
+        code = rc.cmd_setup(["--yes"], platform="linux", repo=REPO, gather=lambda p, r: dict(GOOD_FACTS),
+                            run=lambda cmd: runs.append(cmd) or (1 if cmd[0].endswith("install.sh") else 0),
+                            out=out.append, stdin_tty=False)
+        self.assertEqual(code, 1)
+        self.assertEqual([r[0] for r in runs], ["/r/afield/install.sh"])  # the folder was already set; no doctor
+        self.assertIn("FAILED", "\n".join(out))
+
+    def test_no_terminal_and_no_yes_is_a_usage_error(self):
+        code, _, runs, _ = self.go([], tty=False)
+        self.assertEqual((code, runs), (2, []))
+        self.assertEqual(self.go(["--bogus"])[0], 2)
+
+    def test_interactive_declining_changes_nothing(self):
+        code, out, runs, asked = self.go([], tty=True, answers=["~/mine", "n", "n"])
+        self.assertEqual((code, runs), (5, []))
+        self.assertEqual(len(asked), 3)  # folder, glasses, go ahead
+
+    def test_interactive_accepting_runs(self):
+        code, out, runs, asked = self.go([], tty=True, answers=["/srv/c", "y", "y"], facts=dict(even_version="0.10.5"))
+        self.assertIn(["/r/afield/install.sh", "--with-even"], runs)
+
+    def test_macos_asks_about_remote_control_after_install(self):
+        facts = dict(rc_done=False)
+        runs = []
+        codes = {"setup-check": 3}
+        out = []
+        code = rc.cmd_setup(["--dir", "/srv/c"], platform="macos", repo=REPO, gather=lambda p, r: dict(GOOD_FACTS, **facts),
+                            ask=lambda q, d: "y", run=lambda cmd: runs.append(cmd) or codes.get(cmd[-1], 0),
+                            out=out.append, stdin_tty=True)
+        self.assertTrue(any(r[-1] == "enable-remote-control" for r in runs))
+        self.assertTrue(all("with-even" not in " ".join(r) for r in runs))
+
+    def test_macos_with_yes_leaves_remote_control_to_the_user(self):
+        runs = []
+        out = []
+        code = rc.cmd_setup(["--yes", "--dir", "/srv/c"], platform="macos", repo=REPO, gather=lambda p, r: dict(GOOD_FACTS),
+                            run=lambda cmd: runs.append(cmd) or (3 if cmd[-1] == "setup-check" else 0),
+                            out=out.append, stdin_tty=False)
+        self.assertFalse(any(r[-1] == "enable-remote-control" for r in runs))
+        self.assertEqual(code, 4)
+        self.assertIn("for you: afield enable-remote-control", "\n".join(out))
+
+    def test_repo_clone_as_folder_is_refused(self):
+        code, _, runs, _ = self.go(["--yes", "--dir", REPO])
+        self.assertEqual((code, runs), (2, []))
+
+
 if __name__ == "__main__":
     unittest.main()

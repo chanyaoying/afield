@@ -36,6 +36,10 @@
                                  failures are sent
   afield --version            print afield's version
   afield supervise            the loop run by afield-supervisor.service
+  afield setup [--yes] [--dry-run] [--json] [--dir FOLDER] [--with-even|--without-even]
+                              guided install (Linux and macOS): checks what you need, shows the
+                                 plan, asks, then runs install.sh and the one-time steps. Exit
+                                 status in `afield setup --help`; agents: docs/INSTALL-WITH-CLAUDE.md
   afield enable-remote-control  macOS: answer the server's one-time "Enable Remote Control?"
                                  question (stops its launch agent, asks it here, loads it again)
   afield launchd-install      macOS: write the launch agents (install.sh runs it)
@@ -1098,6 +1102,401 @@ def cmd_setup_check(wait=25):
               file=sys.stderr)
         return 3
     return 0
+
+
+# --- afield setup: a plan (pure) and an executor -----------------------------------------
+# build_setup_plan() turns (platform, answers, facts) into ordered steps; execute_setup_plan() runs
+# them through injected actions. A later full-screen UI can call the same two functions.
+
+SETUP_USAGE = """usage: afield setup [--yes] [--dry-run] [--json] [--dir FOLDER] [--with-even | --without-even]
+
+Guided install for Linux and macOS: checks what you need, shows the whole plan and asks before
+changing anything. Safe to run again: steps that are done say so.
+  --yes           accept the defaults and ask nothing (the plan is still printed); refuses to
+                  start if a prerequisite is missing
+  --dry-run       print the plan and change nothing
+  --json          print the plan as JSON and change nothing (for agents)
+  --dir FOLDER    the folder the chats run in (default: the current setting, ~/afield)
+  --with-even     also install the Even G2 glasses support (Linux only)
+  --without-even  remove the glasses support
+Exit status: 0 done (or the plan is fine, with --dry-run/--json); 1 a step failed; 2 wrong usage;
+3 a prerequisite is missing (nothing changed); 4 installed, steps for you remain; 5 you declined."""
+SETUP_OK, SETUP_FAILED, SETUP_USAGE_ERROR, SETUP_MISSING, SETUP_HUMAN, SETUP_DECLINED = 0, 1, 2, 3, 4, 5
+SETUP_SAFE_DIR = "~/afield-chats"
+EVEN_NPM = "npm install -g @evenrealities/even-terminal@0.10.5"
+CLAUDE_NPM = "npm install -g @anthropic-ai/claude-code"
+MAC_BREW = "brew install tmux node python@3.12"
+
+
+def parse_setup_args(args):
+    """The options of `afield setup` as a dict, or ValueError saying what is wrong."""
+    opts = dict(yes=False, dry_run=False, json=False, dir=None, even="keep", help=False)
+    items, even = list(args), set()
+    while items:
+        a = items.pop(0)
+        if a in ("--yes", "-y"):
+            opts["yes"] = True
+        elif a == "--dry-run":
+            opts["dry_run"] = True
+        elif a == "--json":
+            opts["json"] = True
+        elif a in ("-h", "--help"):
+            opts["help"] = True
+        elif a in ("--with-even", "--without-even"):
+            even.add(a)
+        elif a == "--dir" or a.startswith("--dir="):
+            value = a[6:] if a.startswith("--dir=") else (items.pop(0) if items else "")
+            if not value or value.startswith("-"):
+                raise ValueError("--dir needs a folder")
+            opts["dir"] = value
+        else:
+            raise ValueError(f"unknown option {a!r}")
+    if len(even) == 2:
+        raise ValueError("--with-even and --without-even cannot be used together")
+    if even:
+        opts["even"] = "install" if "--with-even" in even else "remove"
+    return opts
+
+
+def setup_default_dir(configured, repo, home):
+    """The folder to offer for the chats: the current setting, unless that is the repo clone (or in
+    it), where chats would run among afield's own files; then ~/afield-chats."""
+    folder = os.path.realpath(os.path.expanduser(configured))
+    here = os.path.realpath(repo)
+    if folder == here or folder.startswith(here + os.sep):
+        return SETUP_SAFE_DIR
+    return configured
+
+
+def setup_dir_warning(folder, repo, platform):
+    """A sentence if the chosen folder is the repo clone, else None."""
+    full, here = os.path.realpath(os.path.expanduser(folder)), os.path.realpath(repo)
+    if full == here or full.startswith(here + os.sep):
+        return (f"{folder} is the afield repo clone; chats would run among afield's own files. "
+                f"Use {SETUP_SAFE_DIR}.")
+    return None
+
+
+def setup_answers_error(platform, answers):
+    """Why these answers cannot be used on this platform, or None."""
+    if platform == "macos" and answers.get("even") == "install":
+        return "The Even G2 glasses are not supported on macOS (--with-even). Nothing changed."
+    return None
+
+
+def setup_prerequisites(platform, answers, facts):
+    """[(id, title, ok, fix)] for what must exist before afield can be installed."""
+    mac = platform == "macos"
+    pkg = facts.get("package_manager")
+    install_tmux = (MAC_BREW if mac else {"apt": "sudo apt install tmux", "dnf": "sudo dnf install tmux",
+                    "pacman": "sudo pacman -S tmux", "brew": "brew install tmux"}.get(pkg, "install tmux with your package manager"))
+    install_python = (MAC_BREW if mac else {"apt": "sudo apt install python3", "dnf": "sudo dnf install python3.12",
+                      "pacman": "sudo pacman -S python", "brew": "brew install python@3.12"}.get(pkg, "install Python 3.10 or newer"))
+    claude_fix = CLAUDE_NPM if facts.get("node") else (
+        f"{MAC_BREW} && {CLAUDE_NPM}" if mac else
+        f"install Node.js (sudo apt install nodejs npm / sudo dnf install nodejs npm), then {CLAUDE_NPM}")
+    if mac:
+        session = ("launchd login session", "log in on the Mac itself once (or turn on automatic login), "
+                   "then run this again; launch agents run inside that login, not over SSH")
+    else:
+        session = ("systemd user session", "log in with a full session (console or SSH, not `su`) so "
+                   "`systemctl --user status` works; see docs/install.md")
+    login = facts.get("login")
+    rows = [
+        ("claude", "Claude Code is installed", bool(facts.get("claude")), claude_fix),
+        ("tmux", "tmux is installed", bool(facts.get("tmux")), install_tmux),
+        ("python", "Python 3.10 or newer", bool(facts.get("python_ok")), install_python),
+        ("session", f"A {session[0]} is available", bool(facts.get("session")), session[1]),
+        ("login", "Claude Code is signed in", login in ("ok", "soon"), "claude auth login   (opens a browser; only you can do this)"),
+    ]
+    if answers.get("even") == "install" and not mac:
+        version = facts.get("even_version") or ""
+        rows.append(("even-terminal", "Even Terminal 0.10.x is installed", version.startswith("0.10."), EVEN_NPM))
+    return rows
+
+
+def build_setup_plan(platform, answers, facts, repo):
+    """The ordered steps. Each: id, title, changes, kind (check | auto | manual | note | info),
+    state (todo | done | skipped | unsupported), sudo, system (changes login/system settings),
+    optional, command (what is run, or what you run) and fix."""
+    mac = platform == "macos"
+    folder, even = answers["dir"], answers.get("even", "keep")
+    steps = []
+
+    def add(id_, title, changes, kind, state, command=None, sudo=False, system=False, optional=False, fix=None, args=None):
+        steps.append(dict(id=id_, title=title, changes=changes, kind=kind, state=state, sudo=sudo,
+                          system=system, optional=optional, command=command, fix=fix, args=args))
+
+    for id_, title, ok, fix in setup_prerequisites(platform, answers, facts):
+        add(f"check-{id_}", title, "nothing (a check)", "check", "done" if ok else "todo", fix=None if ok else fix)
+    folder_done = os.path.realpath(os.path.expanduser(facts.get("served_dir") or "")) == os.path.realpath(os.path.expanduser(folder))
+    add("served-dir", f"Run chats in {folder}", f"{CONFIG_PATH_HINT}: served_dir; creates the folder when installing",
+        "auto", "done" if folder_done else "todo", command=f"afield config set served_dir {folder}")
+    if mac and even != "remove":
+        add("even", "Even G2 glasses support", "nothing", "info", "unsupported" if even == "install" else "skipped")
+    elif even == "install":
+        add("even", "Even G2 glasses support", "installs the Even Terminal service (restarts glasses chats)", "info",
+            "done" if facts.get("even_linked") else "todo")
+    elif even == "remove":
+        add("even", "Remove the glasses support", "removes the Even Terminal service (restarts glasses chats)", "info",
+            "todo" if facts.get("even_linked") else "done")
+    else:
+        add("even", "Even G2 glasses support", "nothing", "info", "skipped")
+    flags = setup_install_flags(platform, even)
+    even_ok = {"install": facts.get("even_linked"), "remove": not facts.get("even_linked")}.get(even, True)
+    installed = bool(facts.get("installed")) and even_ok and folder_done
+    where = "launch agents (~/Library/LaunchAgents)" if mac else "systemd user units (~/.config/systemd/user)"
+    add("install", "Install afield and start it",
+        f"links afield, the /afield-retire command and the skill into ~/.local and ~/.claude; writes {where}; "
+        "runs the tests; starts the services (running chats are not stopped)",
+        "auto", "done" if installed else "todo", command=" ".join([f"{repo}/install.sh"] + flags), args=flags)
+    add("trust", f"Trust {folder} in Claude Code (once)", "Claude Code's own record (~/.claude.json)", "manual",
+        "done" if folder_trusted(folder, facts.get("claude_json") or {}) else "todo", command=f"cd {folder} && claude   (choose \"Yes, I trust this folder\", then quit)")
+    if mac:
+        add("remote-control", "Answer Claude Code's one-time \"Enable Remote Control?\" question",
+            "stops the server agent, asks the question in your terminal, loads the agent again", "interactive",
+            "done" if facts.get("rc_done") else "todo", command="afield enable-remote-control")
+        add("keychain", "Click Always Allow if macOS asks to read \"Claude Code-credentials\"",
+            "nothing (only you can answer that dialog)", "note", "todo", optional=True, command="answer the macOS dialog with Always Allow")
+        add("always-on", "Keep the Mac logged in and awake (only for an unattended Mac)",
+            "automatic login and sleep settings; FileVault must be off for automatic login", "manual",
+            "done" if facts.get("always_on") else "todo", system=True, optional=True,
+            command="System Settings > Users & Groups > Automatically log in as; sudo pmset -a sleep 0")
+    else:
+        add("linger", "Let chats keep running after you log out and start at boot (optional)",
+            "systemd lingering for your user", "manual", "done" if facts.get("linger") else "todo",
+            sudo=True, system=True, optional=True, command="sudo loginctl enable-linger $USER")
+    add("doctor", "Verify with afield doctor", "nothing (a check)", "auto", "todo", command="afield doctor")
+    return steps
+
+
+CONFIG_PATH_HINT = "~/.config/afield/config.json"
+
+
+def setup_install_flags(platform, even):
+    """The flags install.sh gets. On macOS none: it takes only --without-even, which does nothing."""
+    return [] if platform == "macos" else {"install": ["--with-even"], "remove": ["--without-even"]}.get(even, [])
+
+
+def setup_missing(plan):
+    """The prerequisite steps that are not met."""
+    return [s for s in plan if s["kind"] == "check" and s["state"] == "todo"]
+
+
+def setup_plan_json(platform, answers, plan):
+    missing = setup_missing(plan)
+    return dict(platform=platform, dir=answers["dir"], even=answers.get("even", "keep"),
+                prerequisites_ok=not missing, missing=[s["id"] for s in missing], steps=plan)
+
+
+def setup_plan_text(platform, answers, plan):
+    lines = [f"afield setup: plan for {'macOS' if platform == 'macos' else 'Linux'}, chats in {answers['dir']}", ""]
+    for n, s in enumerate(plan, 1):
+        lines.append(f"{n:2}. [{s['state']}] {s['title']}")
+        if s["state"] in ("done", "skipped", "unsupported") and s["kind"] != "note":
+            continue
+        if s["kind"] != "check":
+            lines.append(f"      changes: {s['changes']}")
+        needs = ["needs sudo"] * s["sudo"] + ["changes login/system settings"] * s["system"] + ["optional"] * s["optional"]
+        if needs:
+            lines.append(f"      {', '.join(needs)}")
+        if s["fix"]:
+            lines.append(f"      fix: {s['fix']}")
+        elif s["command"]:
+            lines.append(f"      {'you run' if s['kind'] in ('manual', 'note') else 'runs'}: {s['command']}")
+    return "\n".join(lines)
+
+
+def execute_setup_plan(plan, actions, out=print):
+    """Run the steps that are todo, in order, through actions[id](step) -> "ran" | "done" | "for-you" |
+    "failed". Steps without an action (manual, note) are left to the user. Stops at a failure.
+    Returns {step id: outcome}."""
+    results, stop = {}, False
+    for s in plan:
+        if s["state"] != "todo" or s["kind"] in ("check", "info"):
+            results[s["id"]] = s["state"] if s["state"] != "todo" else "info"
+            continue
+        if stop:
+            results[s["id"]] = "not-run"
+            continue
+        action = actions.get(s["id"])
+        out(f"==> {s['title']}")
+        outcome = action(s) if action and s["kind"] in ("auto", "interactive") else "for-you"
+        if outcome == "for-you":
+            out(f"    for you: {s['command']}")
+        results[s["id"]] = outcome
+        stop = outcome == "failed"
+    return results
+
+
+def setup_outcome(plan, results):
+    """The exit status after executing: failed, or installed with steps left for the user, or done."""
+    if "failed" in results.values():
+        return SETUP_FAILED
+    left = [s for s in plan if results.get(s["id"]) == "for-you" and not s["optional"]]
+    return SETUP_HUMAN if left else SETUP_OK
+
+
+def setup_summary(plan, results):
+    lines = ["", "Summary"]
+    for s in plan:
+        r = results.get(s["id"])
+        if r not in ("ran", "done", "failed", "for-you", "not-run") or s["state"] != "todo":
+            continue
+        word = {"ran": "done", "done": "done", "failed": "FAILED", "for-you": "for you", "not-run": "not run"}.get(r, r)
+        lines.append(f"  {word:8}{s['title']}")
+    verified = results.get("doctor") in ("ran", "done")
+    lines.append("Verified: afield doctor passed." if verified else "Not verified: run `afield doctor`.")
+    lines.append("Next: afield new \"My first chat\", then `afield` to attach (Ctrl-b d leaves it running).")
+    return lines
+
+
+def gather_setup_facts(platform, repo, which=shutil.which, run=subprocess.run, home=HOME, served_dir=None,
+                       py=sys.version_info, claude_json=None, log_text=None):
+    """What is installed and configured, read-only, for build_setup_plan(). Every outside command
+    goes through `run`, so tests can fake them."""
+    mac = platform == "macos"
+    extras = ["/opt/homebrew/bin", "/usr/local/bin", f"{home}/.local/bin", f"{home}/.npm-global/bin", f"{home}/.bun/bin"]
+    path = os.pathsep.join([os.environ.get("PATH", "")] + [d for d in extras if os.path.isdir(d)])
+    find = lambda name: which(name, path=path)
+
+    def ok(cmd):
+        try:
+            return run(cmd, capture_output=True, text=True, timeout=20).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def text(cmd):
+        try:
+            done = run(cmd, capture_output=True, text=True, timeout=20)
+            return done.stdout.strip() if done.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    claude = find("claude")
+    login = None
+    if claude:
+        state, _ = login_status(read_login(claude), time.time())
+        login = state
+    facts = dict(
+        claude=claude, tmux=find("tmux"), node=find("npm"), python_ok=tuple(py[:2]) >= (3, 10),
+        package_manager=next((m for m in ("brew", "apt-get", "dnf", "pacman") if find(m)), None),
+        login=login, served_dir=served_dir or SERVED_DIR)
+    if facts["package_manager"] == "apt-get":
+        facts["package_manager"] = "apt"
+    linked_here = os.path.realpath(f"{home}/.local/bin/afield") == os.path.realpath(os.path.join(repo, "bin", "afield"))
+    if mac:
+        facts["session"] = ok(["launchctl", "print", f"gui/{os.getuid()}"])
+        agents = f"{home}/Library/LaunchAgents"
+        facts["installed"] = os.path.exists(f"{agents}/com.afield.supervisor.plist") and linked_here
+        auto = text(["defaults", "read", "/Library/Preferences/com.apple.loginwindow", "autoLoginUser"])
+        sleeps = any(l.split()[:1] == ["sleep"] and l.split()[1:2] not in (["0"], []) for l in text(["pmset", "-g"]).splitlines())
+        facts["always_on"] = bool(auto) and not sleeps
+        log_text = read_server_log() if log_text is None else log_text
+        facts["rc_done"] = "Ready" in log_text and not remote_control_prompt_pending(log_text)
+    else:
+        facts["session"] = bool(find("systemctl")) and ok(["systemctl", "--user", "show-environment"])
+        units = f"{home}/.config/systemd/user"
+        facts["installed"] = os.path.exists(f"{units}/afield.target") and linked_here
+        facts["even_linked"] = os.path.exists(f"{units}/even-terminal.service")
+        facts["linger"] = text(["loginctl", "show-user", os.environ.get("USER", ""), "-p", "Linger", "--value"]) == "yes"
+        if find("even-terminal"):
+            facts["even_version"] = (text([find("even-terminal"), "--version"]).splitlines() or [""])[0]
+    if claude_json is None:
+        try:
+            with open(f"{home}/.claude.json") as fh:
+                claude_json = json.load(fh)
+        except (OSError, ValueError):
+            claude_json = {}
+    facts["claude_json"] = claude_json
+    return facts
+
+
+def cmd_setup(args, platform=None, repo=None, gather=None, ask=None, run=None, out=print, stdin_tty=None):
+    """afield setup. Returns the exit status (see SETUP_USAGE). Everything outside goes through the
+    arguments (gather, ask, run, out), so tests run it without touching the system."""
+    platform = platform or ("linux" if ON_LINUX else "macos")
+    repo = repo or os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+    afield_bin = os.path.join(repo, "bin", "afield")
+    err = lambda m: print(m, file=sys.stderr)
+    try:
+        opts = parse_setup_args(args)
+    except ValueError as e:
+        err(f"afield setup: {e}\n{SETUP_USAGE}")
+        return SETUP_USAGE_ERROR
+    if opts["help"]:
+        out(SETUP_USAGE)
+        return SETUP_OK
+    plan_only = opts["dry_run"] or opts["json"]
+    tty = sys.stdin.isatty() if stdin_tty is None else stdin_tty
+    if not (plan_only or opts["yes"] or tty):
+        err("afield setup: no terminal to ask questions in; use --yes (accept defaults) or --dry-run.")
+        return SETUP_USAGE_ERROR
+    ask = ask or (lambda question, default: (input(f"{question} [{default}] ") or default))
+    questions = tty and not (plan_only or opts["yes"])
+    answers = dict(even=opts["even"])
+    bad = setup_answers_error(platform, answers)
+    if bad:
+        err(f"afield setup: {bad}")
+        return SETUP_USAGE_ERROR
+    run = run or (lambda cmd: subprocess.run(cmd).returncode)
+    if opts["dir"] and not opts["dir"].startswith("~"):
+        opts["dir"] = os.path.abspath(opts["dir"])
+    configured = opts["dir"] or CONFIG["served_dir"]
+    facts = (gather or gather_setup_facts)(platform, repo)
+    folder = opts["dir"] or setup_default_dir(configured, repo, HOME)
+    if questions and not opts["dir"]:
+        folder = ask("Folder the chats run in", folder)
+        warning = setup_dir_warning(folder, repo, platform)
+        while warning:
+            err(f"  {warning}")
+            folder = ask("Folder the chats run in", SETUP_SAFE_DIR)
+            warning = setup_dir_warning(folder, repo, platform)
+    warning = setup_dir_warning(folder, repo, platform)
+    if warning:
+        err(f"afield setup: {warning} Nothing changed.")
+        return SETUP_USAGE_ERROR
+    if platform == "linux" and questions and opts["even"] == "keep" and not facts.get("even_linked"):
+        if ask("Install the Even G2 glasses support? (y/n)", "n").lower().startswith("y"):
+            answers["even"] = "install"
+    answers["dir"] = folder
+    plan = build_setup_plan(platform, answers, facts, repo)
+    missing = setup_missing(plan)
+    if opts["json"]:
+        out(json.dumps(setup_plan_json(platform, answers, plan), indent=2))
+        return SETUP_MISSING if missing else SETUP_OK
+    out(setup_plan_text(platform, answers, plan))
+    if missing:
+        out("\nMissing prerequisites (afield setup never installs packages or runs sudo; run the fix lines yourself):")
+        for s in missing:
+            out(f"  {s['title']}: {s['fix']}")
+        return SETUP_MISSING
+    if opts["dry_run"]:
+        out("\nDry run: nothing was changed.")
+        return SETUP_OK
+    if questions and ask("Go ahead with the steps marked todo? (y/n)", "n").lower()[:1] != "y":
+        out("Nothing changed.")
+        return SETUP_DECLINED
+    py = [sys.executable, "-I", afield_bin]
+    def step(cmd):
+        return "ran" if run(cmd) == 0 else "failed"
+    def server_settled(s):  # macOS: wait for the server, then see whether it waits for the answer
+        code = run(py + ["setup-check"])
+        if code == 0:
+            return "done"
+        if code == 3 and questions and ask("Answer the Remote Control question now? (y/n)", "y").lower()[:1] == "y":
+            return step(py + ["enable-remote-control"])
+        return "for-you"
+    actions = {
+        "served-dir": lambda s: step(py + ["config", "set", "served_dir", answers["dir"]]),
+        "install": lambda s: step([f"{repo}/install.sh"] + s["args"]),
+        "remote-control": server_settled,
+        "doctor": lambda s: step(py + ["doctor"]),
+    }
+    results = execute_setup_plan(plan, actions, out)
+    for line in setup_summary(plan, results):
+        out(line)
+    return setup_outcome(plan, results)
 
 
 def process_table():  # contract: PROC-2
@@ -3209,6 +3608,8 @@ def main(argv):
         cmd_launchd_install()
     elif argv[1:] == ["enable-remote-control"]:
         cmd_enable_remote_control()
+    elif argv[1:2] == ["setup"]:
+        sys.exit(cmd_setup(argv[2:]))
     elif argv[1:] == ["setup-check"]:
         sys.exit(cmd_setup_check())
     elif len(argv) == 4 and argv[1] in ("open", "attach") and sorted(argv[2:]).count("--revive") == 1:
