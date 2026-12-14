@@ -18,10 +18,10 @@ shown by `afield status`.
 | Key | Default | What it does |
 |---|---|---|
 | `served_dir` | `"~/afield"` | the folder the Remote Control server serves; new sessions run here |
-| `even_port` | `3456` | Even Terminal's port |
+| `even_port` | `3456` | Even Terminal's port (Linux only; not used on macOS) |
 | `max_open` | `6` | sessions running at once (each costs roughly 300–500 MB) |
-| `memory_max_gb` | `8` | hard memory cap for all sessions together (`afield.slice`; soft limit at 75%) |
-| `defer_above_gb` | `5` | no more reopens once the sessions use this much |
+| `memory_max_gb` | `8` | hard memory cap for all sessions together (`afield.slice`; soft limit at 75%). Linux only: macOS has no slice, so nothing is capped (`afield status` still prints it as the size in "memory x of N GB") |
+| `defer_above_gb` | `5` | no more reopens once the sessions use this much (on macOS, the resident memory of the processes under the server and tmux agents) |
 | `idle_seconds` | `5` | idle this long before a session is moved, adopted or relaunched |
 | `archive_sync` | `false` | archiving a chat in the app retires it here |
 | `phone_titles` | `true` | name windows after the chat's title in the app (see [At your own risk](#at-your-own-risk)) |
@@ -30,9 +30,19 @@ shown by `afield status`.
 | `alerts_url` | `""` | webhook told when a contract fails or passes again; empty: off (see [Alerts](#alerts)) |
 | `alerts_format` | `"json"` | `json`, `ntfy`, `slack` or `discord` |
 | `alerts_secret_file` | `"~/.config/afield/alerts-secret"` | `json`: HMAC key requests are signed with; `ntfy`: access token. Optional |
-| `glasses_only_afield` | `true` | the glasses list only the sessions afield keeps open, under their phone titles (see [below](#the-glasses-session-list)) |
+| `glasses_only_afield` | `true` | (Linux only) the glasses list only the sessions afield keeps open, under their phone titles (see [below](#the-glasses-session-list)) |
 | `auto_trust_dirs` | `[]` | folders whose "trust this folder?" prompt is answered yes, e.g. `["~"]` (Claude Code never saves trust for the home folder, so it asks there on every launch) |
-| `adopt_ignore_dirs` | `[]` | folders (and their subfolders) whose glasses chats afield never moves into a window, e.g. the folder of a second Even Terminal you are trying out |
+| `adopt_ignore_dirs` | `[]` | (glasses, so Linux only) folders (and their subfolders) whose glasses chats afield never moves into a window, e.g. the folder of a second Even Terminal you are trying out |
+
+## On macOS
+
+These settings do not apply on a Mac, where the glasses and the memory slice do not exist:
+`memory_max_gb` (nothing is capped; `afield status` still shows it as the size in its memory
+line), `even_port`, `glasses_only_afield` and `adopt_ignore_dirs`. `defer_above_gb` does apply,
+measured as described in the table above. `served_dir` applies: choose a folder of its own, not
+the repo clone. After changing one that the launch agents use, rerun `./install.sh`; it rewrites
+the plists in `~/Library/LaunchAgents/`, and a changed server or tmux agent takes the new value
+the next time it restarts, which restarts every session. See [macOS](macos.md).
 
 `served_dir` must be a full path or start with `~/`. If `config.json` cannot be read (a stray comma,
 say), `retire_saves_memory`, `retire_archives`, `archive_sync` and `phone_titles` are off until you
@@ -55,7 +65,8 @@ How the note is written:
 - **`/afield-retire` with no argument:** the chat writes its own note before it retires, since it
   still has the whole conversation in context.
 - **Otherwise:** afield writes the note in the background, as a transient systemd unit
-  (`journalctl --user -u 'afield-remember-*'`). It condenses the transcript to your messages, Claude
+  (`journalctl --user -u 'afield-remember-*'`; on macOS, a detached process that logs to
+  `~/Library/Logs/afield/remember.log`). It condenses the transcript to your messages, Claude
   Code's last context summary and the conversation since it, leaving out tool calls and their
   output. Then it runs `claude -p --model sonnet --no-session-persistence` with no tools, MCP
   servers or hooks. That is one Sonnet run on your login, and it is not saved as a chat.

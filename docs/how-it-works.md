@@ -20,6 +20,9 @@ even-terminal claude --resume <uuid> --remote-control
 It runs in a tmux window tagged `@afield_uuid=<uuid>` on the private tmux server
 `-L afield`, in session `rc`. The phone, terminal and glasses all talk to that one process.
 
+On a Mac the glasses are not supported, so the session runs as plain
+`claude --resume <uuid> --remote-control`. See [Linux and macOS](#linux-and-macos).
+
 ## The services
 
 ```
@@ -38,6 +41,15 @@ systemd --user: afield.target groups them; all in afield.slice (MemoryHigh 6G, M
 
 `systemctl --user start|stop|restart afield.target` starts or stops everything at once
 (stopping stops every session; they come back on their phone links when it starts again).
+This is the Linux layout; macOS has three launch agents and no target ([below](#linux-and-macos)).
+
+![The service manager keeps three services running: the Remote Control server, the tmux server and the supervisor. The tmux server holds a plain shell window and one window per chat. The supervisor moves a phone-started chat that has been quiet for 5 seconds from the server into a window.](img/processes.svg)
+
+The diagram shows the processes on one machine. The service manager (systemd on Linux, launchd on
+macOS) runs the Remote Control server, the tmux server and the supervisor, and starts each again
+if it stops. The server starts chats made on the phone as headless processes. After 5 idle
+seconds the supervisor stops one and resumes it in a tmux window, on the same phone link. On
+Linux, Even Terminal can wrap each window's `claude` for the glasses.
 
 Why separate units: tmux holds the sessions, so the supervisor can restart (every code change)
 without touching them; the RC server is Claude Code's own process; Even is an optional add-on
@@ -64,6 +76,12 @@ started as plain `claude --resume <uuid> --remote-control`.
 
 The phone and the glasses reach the machine in two different ways.
 
+![The machine connects out to the Anthropic cloud, and the Claude app on the phone connects to the cloud too. A terminal reaches the machine over SSH. On Linux only, the Even app on the phone connects directly to the machine over HTTP on the Even port.](img/networking.svg)
+
+The diagram shows who opens each connection. The machine opens its connection to Anthropic, the
+phone opens its own, and you open SSH to the machine. Nothing on the machine listens for the
+phone. The only listener is the glasses' path on Linux, drawn dashed.
+
 - **Phone (Claude app):** each session's `--remote-control` connects *out* to Anthropic, and the
   Claude app connects to Anthropic as well. Nothing on the machine listens for it, so it works
   from any network, with no open ports, port forwarding or VPN.
@@ -78,6 +96,32 @@ The proxy passes on only token-checked `/api/` requests (see
 [The glasses' session list](configuration.md#the-glasses-session-list)). Keep that address off
 the public internet: a private network such as Tailscale is the intended setup. See also
 [SECURITY.md](../SECURITY.md).
+
+## Linux and macOS
+
+afield runs on Linux (systemd) and, experimentally, on macOS (launchd). The sessions, the registry
+and the supervisor's rules are the same; the service manager and what it measures differ.
+
+| | Linux | macOS (experimental) |
+|---|---|---|
+| Service manager | systemd user services | launchd launch agents of your login (`gui/<uid>`) |
+| Remote Control server | `afield.service` | `com.afield` |
+| tmux server | `afield-tmux.service` | `com.afield.tmux` (a small `/bin/sh` script that starts the tmux session, waits while it exists and stops tmux when launchd stops it) |
+| Supervisor | `afield-supervisor.service` | `com.afield.supervisor` |
+| Grouping | `afield.target` | none (`afield status` has no `all` line) |
+| Restart policy | `Restart=always`, `RestartSec` 10 s (server), 5 s (tmux), 10 s (supervisor) | `KeepAlive`, `ThrottleInterval` 10 s, 5 s, 10 s |
+| Start | at boot with lingering on (`loginctl enable-linger`) | at login; an unattended Mac needs automatic login and no sleep |
+| Logs | `journalctl --user -u <unit>`; `afield logs` | `~/Library/Logs/afield/{afield,tmux,supervisor}.log`; `afield logs` follows `supervisor.log` |
+| Memory guard | `afield.slice` caps all sessions (`memory_max_gb`), and no reopens above `defer_above_gb` of the slice's working set | no slice and no cap: `memory_max_gb` is not applied. `defer_above_gb` still stops new reopens, measured as the resident memory (RSS) of the processes under the server and tmux agents |
+| Out-of-memory kills | counted from the slice | not counted |
+| Claude login for the phone API | `~/.claude/.credentials.json` | the `Claude Code-credentials` Keychain item |
+| Retire notes | transient unit `afield-remember-*` | a detached process, logged in `remember.log` |
+| Glasses (Even Terminal) | optional, 0.10.x | not supported; `install.sh --with-even` is refused |
+| Platform-only contracts | SYSD-1, PROC-1 | LAUNCHD-1, PROC-2 |
+
+`afield doctor` prints `n/a` for a contract that belongs to the other platform and does not run
+it (see [CONTRACTS.md](../CONTRACTS.md#platforms)). The agents are written by
+[`afield launchd-install`](commands.md#macos-notes). More in [macOS](macos.md).
 
 ## Files
 
@@ -134,6 +178,16 @@ is sent to your webhook, so it reaches your phone (see [Alerts](configuration.md
 
 While a critical contract fails, steps 4, 5 and 6 pause, along with writing `bridge-session`
 lines. Steps 7 to 9 keep running.
+
+## Session lifecycle
+
+![A phone-started chat runs under the Remote Control server, moves into a tmux window after 5 idle seconds and is then open. An open chat whose window dies is reopened up to 3 times, then marked failed. A chat you exit is closed. A retired or forgotten chat is forgotten.](img/session-lifecycle.svg)
+
+The diagram shows the states in the table below and what moves a chat between them. A chat
+started on the phone begins as a headless child of the server. Once it has been idle for 5 seconds,
+the supervisor moves it into a window and it is `open`. If the window dies, the supervisor
+reopens it, and after 3 failed attempts marks it `failed`. A chat you exit yourself is `closed`,
+and a retired or forgotten one is `forgotten`.
 
 ## Session states (`registry.json`)
 

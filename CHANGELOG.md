@@ -4,6 +4,21 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Added: macOS support (experimental), for an always-on Mac with the terminal and the phone (not
+  the glasses, and not a laptop that sleeps). It runs as three launchd launch agents
+  (`install-macos.sh`, `uninstall-macos.sh`, `afield launchd-install`); `install.sh` and
+  `uninstall.sh` hand over to them on a Mac. Contracts are tagged by platform (SYSD-1 and PROC-1
+  Linux, LAUNCHD-1 and PROC-2 macOS), and `afield doctor` prints `n/a` for the other platform's.
+  A macOS job runs in CI. See [macOS](docs/macos.md).
+
+- Changed: `phone_titles` now defaults to on. Set `"phone_titles": false` to turn the API off.
+
+- Fixed (found on a real Mac): a session's start time is read in UTC, so chats are no longer
+  taken for stale in time zones other than UTC.
+
+- Fixed (found on a real Mac): the login is read from the macOS Keychain, where Claude Code keeps
+  it, instead of a file that does not exist there.
+
 ## v0.3.6 (2026-12-20)
 
 - Changed: `afield list` also says when `config.json` has a problem.

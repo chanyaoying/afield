@@ -2707,10 +2707,13 @@ def cmd_status(as_json=False):
             print(f"            {PROXY_UNIT} is {g['proxy']}: the glasses cannot reach Even (rerun install.sh)")
         elif g["only_afield"]:
             print(f"            the glasses list afield's sessions only ({PROXY_UNIT})")
-    else:
+    elif ON_LINUX:
         print(f"glasses     {EVEN_UNIT:30} not installed (install.sh --with-even for the Even G2 glasses)")
+    else:
+        print(f"glasses     {'not supported on macOS':30}")
     m = r["memory"]
-    print(f"memory      {m['used_bytes'] / 1024**3:.1f} GB of {m['max_bytes'] / 1024**3:.0f} GB "
+    cap = f" of {m['max_bytes'] / 1024**3:.0f} GB" if ON_LINUX else ""  # macOS has no cgroup to cap it
+    print(f"memory      {m['used_bytes'] / 1024**3:.1f} GB{cap} "
           f"(no new reopens above {m['defer_above_bytes'] / 1024**3:.0f} GB)")
     n = r["sessions"]
     print(f"sessions    {n['running']} running, {n['kept_open']} kept open, at most {n['max_open']} at once")

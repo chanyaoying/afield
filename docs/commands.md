@@ -47,7 +47,8 @@ afield config set <key> <value...>
 afield config unset <key>    put a setting back to its default
 afield config help           every setting: value, default, what a change needs
 afield status --json         afield status as JSON, for scripts and monitoring
-afield logs                  follow the supervisor's log (journalctl)
+afield logs                  follow the supervisor's log (journalctl; on macOS tail of
+                                ~/Library/Logs/afield/supervisor.log)
 afield doctor                check everything afield relies on in Claude Code, Even, tmux and
                                 systemd (see CONTRACTS.md)
 afield doctor --e2e          also end to end: a throwaway chat whose link must survive a resume,
@@ -57,7 +58,9 @@ afield doctor --update-snapshot   accept today's shapes as the new baseline (com
 afield alert test            send a test message to alerts_url
 afield help                  usage
 afield --version             afield's version
-afield supervise             the supervisor loop (run by afield-supervisor.service)
+afield supervise             the supervisor loop (run by afield-supervisor.service or, on
+                                macOS, the com.afield.supervisor agent)
+afield launchd-install       macOS: write the launch agents (run by install-macos.sh)
 ```
 
 If a command prints "waiting for the supervisor…", the supervisor is in the middle of moving or
@@ -77,3 +80,18 @@ by itself.
 | `closed` | you exited it; not reopened by itself (`afield reopen`) |
 | `failed` | 3 attempts to start it failed (`afield reopen`) |
 | `forgotten` | retired or forgotten; shown by `list --all` (`--revive` brings it back) |
+
+## macOS notes
+
+- `afield logs` follows `~/Library/Logs/afield/supervisor.log`. The server's and tmux's output are
+  in `afield.log` and `tmux.log` in the same folder.
+- `afield launchd-install` is run by `install-macos.sh`; you rarely run it yourself. It writes
+  `com.afield.plist`, `com.afield.tmux.plist` and `com.afield.supervisor.plist` into
+  `~/Library/LaunchAgents/` from your settings (the served folder, and the folders that hold
+  `claude`, `tmux` and `python3`), creates `~/Library/Logs/afield/`, and prints `new`, `changed`
+  or `ok` for each. It leaves a file alone if its content is the same. It does not load or restart
+  anything: the installer does that.
+- `./uninstall.sh --yes` stops and removes the three agents and the links. It keeps
+  `~/.config/afield`, `~/.local/state/afield`, `~/Library/Logs/afield` and your transcripts.
+
+See [macOS](macos.md).
