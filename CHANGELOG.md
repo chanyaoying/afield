@@ -11,7 +11,8 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
   Linux, LAUNCHD-1 and PROC-2 macOS), and `afield doctor` prints `n/a` for the other platform's.
   A macOS job runs in CI. See [macOS](docs/macos.md).
 
-- Changed: `phone_titles` now defaults to on. Set `"phone_titles": false` to turn the API off.
+- Changed: `phone_titles` and `archive_sync` now default to on (archiving a running chat in the app
+  retires it here). Set them to `false` to turn the API off; `retire_archives` is still off.
 
 - Fixed (found on a real Mac): a session's start time is read in UTC, so chats are no longer
   taken for stale in time zones other than UTC.
