@@ -24,7 +24,7 @@ shown by `afield status`.
 | `defer_above_gb` | `5` | no more reopens once the sessions use this much |
 | `idle_seconds` | `5` | idle this long before a session is moved, adopted or relaunched |
 | `archive_sync` | `false` | archiving a chat in the app retires it here |
-| `phone_titles` | `false` | name windows after the chat's title in the app |
+| `phone_titles` | `true` | name windows after the chat's title in the app (see [At your own risk](#at-your-own-risk)) |
 | `retire_archives` | `false` | `afield retire` also archives the chat in the app (see [At your own risk](#at-your-own-risk)) |
 | `retire_saves_memory` | `true` | retiring a chat writes a short note on it into Claude Code's memory (see [below](#notes-on-retired-chats)) |
 | `alerts_url` | `""` | webhook told when a contract fails or passes again; empty: off (see [Alerts](#alerts)) |
@@ -67,11 +67,13 @@ How the note is written:
 
 > **`archive_sync`, `phone_titles` and `retire_archives`** call
 > Anthropic's undocumented sessions API (`api.anthropic.com/v1/sessions`, a beta) **with your own
-> Claude login**: the OAuth token Claude Code keeps in `~/.claude/.credentials.json`. That API is
+> Claude login**: the OAuth token Claude Code keeps in `~/.claude/.credentials.json` (on a Mac, the
+> `Claude Code-credentials` Keychain item; the first read can make macOS ask once, choose "Always Allow"). That API is
 > not public, can change or disappear without notice, and using your login from a tool other than
 > Claude Code may not be allowed by the terms that apply to your account. Check them before you
-> turn any of these on. They are all off by default; with them off, afield never calls that API
-> and never reads the token. `afield doctor` checks the API (API-1, API-2) only while one is on.
+> turn any of these on. `phone_titles` is **on by default**; `archive_sync` and `retire_archives` are
+> off. With all three off, afield never calls that API and never reads the token (set
+> `"phone_titles": false` for that). `afield doctor` checks the API (API-1, API-2) only while one is on.
 
 With everything off, `afield retire` closes the window and stops tracking the chat, and you
 archive it in the app yourself.

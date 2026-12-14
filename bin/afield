@@ -91,11 +91,11 @@ CONFIG_DEFAULTS = {
     "memory_max_gb": 8,            # hard cap for all sessions together (afield.slice)
     "defer_above_gb": 5,           # no more reopens once the sessions use this much
     "idle_seconds": 5,             # idle this long before a session is moved, adopted or relaunched
-    # Off by default: these call Anthropic's undocumented sessions API (beta), which can change.
+    # These call Anthropic's undocumented sessions API (beta), which can change.
     "archive_sync": False,         # archiving a chat in the app retires it here
     "retire_archives": False,      # `afield retire` also archives the chat in the app
     "retire_saves_memory": True,   # retiring a chat writes a short note on it into Claude Code's memory
-    "phone_titles": False,         # name windows after the chat's title in the app
+    "phone_titles": True,          # name windows after the chat's title in the app
     # Folders whose "trust this folder?" prompt is answered yes. Claude Code never saves trust
     # for the home folder, so a session there asks on every launch.
     "auto_trust_dirs": [],
@@ -286,7 +286,8 @@ SERVED_DIR = os.environ.get("AFIELD_DIR") or os.path.expanduser(CONFIG["served_d
 SESSIONS_DIR = f"{HOME}/.claude/sessions"
 JOBS_DIR = f"{HOME}/.claude/jobs"
 PROJECTS_DIR = f"{HOME}/.claude/projects"
-CREDENTIALS = f"{HOME}/.claude/.credentials.json"
+CREDENTIALS = f"{HOME}/.claude/.credentials.json"  # Linux; macOS keeps the same JSON in the Keychain
+KEYCHAIN_SERVICE = "Claude Code-credentials"
 STATE_DIR = os.environ.get("AFIELD_STATE") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or f"{HOME}/.local/state", "afield")
 REGISTRY = f"{STATE_DIR}/registry.json"
@@ -1472,11 +1473,33 @@ API_ROOT = "https://api.anthropic.com"
 API_HEADERS = {"anthropic-version": "2023-06-01", "anthropic-beta": "ccr-byoc-2025-07-29"}  # contract: API-1
 
 
+def read_credentials():  # contract: CRED-1
+    """Claude Code's login store as a dict: ~/.claude/.credentials.json, or on a Mac (which has no
+    such file) the same JSON in the login Keychain. Raises OSError or ValueError if neither reads.
+    The first read from a background agent can make macOS ask once to let `security` use the item;
+    choose "Always Allow". Only the caller looks inside; nothing here prints or logs the token."""
+    try:
+        with open(CREDENTIALS) as fh:
+            return json.load(fh)
+    except OSError:
+        if ON_LINUX:
+            raise
+    user = os.environ.get("USER") or os.path.basename(HOME)
+    for account in (["-a", user], []):
+        try:
+            out = subprocess.run(["security", "find-generic-password", *account, "-s", KEYCHAIN_SERVICE, "-w"],
+                                 capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            raise OSError("the Keychain did not answer (is a permission dialog waiting on screen?)")
+        if out.returncode == 0 and out.stdout.strip():
+            return json.loads(out.stdout)
+    raise OSError(f"no {KEYCHAIN_SERVICE} item in the Keychain")
+
+
 def api_request(path, data=None, timeout=10):
     """JSON from the claude.ai sessions API, as the Claude app sees it. Raises on any failure;
     the callers below turn a failure into "unknown" so the supervisor keeps its last known state."""
-    with open(CREDENTIALS) as fh:
-        token = json.load(fh)["claudeAiOauth"]["accessToken"]  # contract: CRED-1
+    token = read_credentials()["claudeAiOauth"]["accessToken"]  # contract: CRED-1
     headers = dict(API_HEADERS, Authorization=f"Bearer {token}")
     if data is not None:
         headers["Content-Type"] = "application/json"

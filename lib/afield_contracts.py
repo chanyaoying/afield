@@ -655,16 +655,15 @@ def check_auto_memory(ctx):
                   {"memory_md": os.path.exists(os.path.join(folder, "MEMORY.md"))})
 
 
-@contract("CRED-1", "live", "the OAuth token is at claudeAiOauth.accessToken in .credentials.json",
-          ["api_request"])
+@contract("CRED-1", "live", "the OAuth token is at claudeAiOauth.accessToken in .credentials.json (Linux) or the "
+          "\"Claude Code-credentials\" Keychain item (macOS)", ["api_request", "read_credentials"])
 def check_credentials(ctx):
     if not any(getattr(ctx.rc, k, True) for k in ("ARCHIVE_SYNC", "PHONE_TITLES", "RETIRE_ARCHIVES")):
         return turned_off("CRED-1", "archive_sync, phone_titles and retire_archives")  # never read the token
     try:
-        with open(ctx.rc.CREDENTIALS) as fh:
-            data = json.load(fh)
+        data = ctx.rc.read_credentials()
     except (OSError, ValueError) as err:
-        return result("CRED-1", FAIL, [f"cannot read {ctx.rc.CREDENTIALS}: {err.__class__.__name__}"])
+        return result("CRED-1", FAIL, [f"cannot read {ctx.rc.CREDENTIALS} or the Keychain: {err.__class__.__name__}: {err}"])
     oauth = data.get("claudeAiOauth")
     ok = isinstance(oauth, dict) and isinstance(oauth.get("accessToken"), str) and oauth["accessToken"]
     return result("CRED-1", OK if ok else FAIL, [] if ok else ["no claudeAiOauth.accessToken"],

@@ -339,6 +339,53 @@ class RetireNoteChecks(unittest.TestCase):
         self.assertEqual(self.memory_check(b"MEMORY.md", {}, make_folder=False)["status"], c.SKIP)
 
 
+class ReadCredentials(unittest.TestCase):
+    """A Mac keeps Claude Code's login in the Keychain, not in ~/.claude/.credentials.json."""
+    GOOD = '{"claudeAiOauth": {"accessToken": "secret-token"}}'
+
+    def run_with(self, ran, linux=False, user="me"):
+        with mock.patch.object(rc, "ON_LINUX", linux), mock.patch.object(rc, "CREDENTIALS", "/nonexistent/x"), \
+                mock.patch.object(rc.subprocess, "run", ran):
+            return rc.read_credentials()
+
+    def test_the_file_comes_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, ".credentials.json")
+            with open(path, "w") as fh:
+                fh.write(self.GOOD)
+            with mock.patch.object(rc, "CREDENTIALS", path), mock.patch.object(rc.subprocess, "run", side_effect=AssertionError):
+                self.assertEqual(rc.read_credentials()["claudeAiOauth"]["accessToken"], "secret-token")
+
+    def test_mac_reads_the_keychain_item(self):
+        calls = []
+
+        def ran(args, **kw):
+            calls.append(args)
+            return mock.Mock(returncode=0, stdout=self.GOOD + "\n")
+        self.assertEqual(self.run_with(ran)["claudeAiOauth"]["accessToken"], "secret-token")
+        self.assertEqual(calls[0][:2], ["security", "find-generic-password"])
+        self.assertIn("Claude Code-credentials", calls[0])
+        self.assertEqual(calls[0][-1], "-w")
+
+    def test_mac_falls_back_to_any_account(self):
+        answers = [mock.Mock(returncode=44, stdout=""), mock.Mock(returncode=0, stdout=self.GOOD)]
+        self.assertIn("claudeAiOauth", self.run_with(lambda *a, **k: answers.pop(0)))
+
+    def test_no_item_and_no_file_raises(self):
+        with self.assertRaises(OSError):
+            self.run_with(lambda *a, **k: mock.Mock(returncode=44, stdout=""))
+
+    def test_a_waiting_permission_dialog_is_an_error_not_a_hang(self):
+        def ran(*a, **k):
+            raise rc.subprocess.TimeoutExpired("security", 20)
+        with self.assertRaises(OSError):
+            self.run_with(ran)
+
+    def test_linux_never_asks_the_keychain(self):
+        with self.assertRaises(OSError):
+            self.run_with(mock.Mock(side_effect=AssertionError), linux=True)
+
+
 class CredentialsOnlyWhenUsed(unittest.TestCase):
     def test_token_file_is_not_read_while_nothing_uses_it(self):
         with Patched(ARCHIVE_SYNC=False, PHONE_TITLES=False, RETIRE_ARCHIVES=False,
