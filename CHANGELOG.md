@@ -4,6 +4,11 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Added: `afield setup`, a guided installer for Linux and macOS (checks prerequisites with the exact
+  fix, shows the plan and asks before changing anything, runs `install.sh`, then the one-time steps
+  and `afield doctor`; `--yes`, `--dry-run`, `--json`, `--dir`, `--with-even`), and
+  [docs/INSTALL-WITH-CLAUDE.md](docs/INSTALL-WITH-CLAUDE.md), a guide to hand to a Claude Code agent.
+
 - Added: macOS support (experimental), for an always-on Mac with the terminal and the phone (not
   the glasses, and not a laptop that sleeps). It runs as three launchd launch agents
   (`install-macos.sh`, `uninstall-macos.sh`, `afield launchd-install`); `install.sh` and
