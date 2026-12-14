@@ -36,6 +36,10 @@
                                  failures are sent
   afield --version            print afield's version
   afield supervise            the loop run by afield-supervisor.service
+  afield enable-remote-control  macOS: answer the server's one-time "Enable Remote Control?"
+                                 question (stops its launch agent, asks it here, loads it again)
+  afield launchd-install      macOS: write the launch agents (install.sh runs it)
+  afield setup-check          macOS: say which one-time steps are missing (install.sh runs it)
 
 Every session in ~/afield runs as one interactive Claude in its own window of tmux server
 `-L afield`, session `rc` (afield-tmux.service), started as
@@ -1007,6 +1011,93 @@ def cmd_launchd_install():
                             which("claude"), which("tmux"), HOME, MAC_LOGS)
     for label, state in write_launch_agents(plists).items():
         print(f"{state:8}{label}")
+
+
+CLAUDE_JSON = f"{HOME}/.claude.json"
+REMOTE_CONTROL_PROMPT = "Enable Remote Control?"  # contract: BIN-1
+
+
+def folder_trusted(folder, data):
+    """Whether Claude Code has saved "trust this folder" for the folder or a parent of it, from
+    ~/.claude.json (projects.<path>.hasTrustDialogAccepted). Claude Code never saves it for ~."""
+    projects = data.get("projects") if isinstance(data, dict) else None
+    if not isinstance(projects, dict):
+        return False
+    path = os.path.realpath(folder)
+    while True:
+        record = projects.get(path)
+        if isinstance(record, dict) and record.get("hasTrustDialogAccepted") is True:  # contract: BIN-1
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+
+
+def remote_control_prompt_pending(log_text):
+    """The Remote Control server stopped at its one-time "Enable Remote Control? (y/n)" question and
+    has not been up since. Under launchd nothing can answer it, so the server exits and restarts."""
+    asked = log_text.rfind(REMOTE_CONTROL_PROMPT)
+    return asked >= 0 and asked > log_text.rfind("Ready")
+
+
+def read_server_log(limit=65536):
+    try:
+        with open(f"{MAC_LOGS}/afield.log", "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            fh.seek(max(0, fh.tell() - limit))
+            return fh.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+ENABLE_HINT = "run `afield enable-remote-control` once"
+
+
+def cmd_enable_remote_control():
+    """macOS: answer the server's one-time question at a terminal. launchd runs the server without a
+    keyboard, so it exits at the question; this stops its agent, runs `claude remote-control` here,
+    and loads the agent again afterwards."""
+    if ON_LINUX:
+        sys.exit("afield: not needed with systemd; if the server fails on this, run `claude remote-control` "
+                 f"in {SERVED_DIR} once and answer y")
+    claude = shutil.which("claude") or sys.exit("afield: claude is not on PATH")
+    domain, label = f"gui/{os.getuid()}", launchd_label(SERVER_UNIT)
+    plist = f"{LAUNCH_AGENTS}/{label}.plist"
+    subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True)
+    print(f"Answer y to \"{REMOTE_CONTROL_PROMPT}\". When it says Remote Control is active, press Ctrl-C.\n")
+    try:
+        subprocess.run([claude, "remote-control", "--no-create-session-in-dir"], cwd=SERVED_DIR)
+    except KeyboardInterrupt:
+        pass
+    done = subprocess.run(["launchctl", "bootstrap", domain, plist], capture_output=True, text=True)
+    print(f"\nloaded {label} again" if done.returncode == 0 else f"\ncould not load {label}: {done.stderr.strip()}"
+          f"\nload it with: launchctl bootstrap {domain} {plist}")
+
+
+def cmd_setup_check(wait=25):
+    """macOS, run by the installer: waits for the server to settle, then says which one-time steps are
+    missing. Exit status 3 means the server is waiting for the Remote Control answer."""
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        text = read_server_log()
+        if text.rfind("Ready") >= 0 or remote_control_prompt_pending(text):
+            break
+        time.sleep(2)
+    try:
+        with open(CLAUDE_JSON) as fh:
+            trust = json.load(fh)
+    except (OSError, ValueError):
+        trust = {}
+    if not folder_trusted(SERVED_DIR, trust):
+        print(f"NOTE: Claude Code has not saved \"trust this folder\" for {SERVED_DIR}. Run once:\n"
+              f"      cd {SERVED_DIR} && claude      (choose \"Yes, I trust this folder\", then quit)", file=sys.stderr)
+    if remote_control_prompt_pending(read_server_log()):
+        print(f"NOTE: the Remote Control server is waiting for a one-time answer, so phones cannot start chats yet.\n"
+              f"      {ENABLE_HINT[0].upper() + ENABLE_HINT[1:]} (it stops the server agent, asks the question, loads it again).",
+              file=sys.stderr)
+        return 3
+    return 0
 
 
 def process_table():  # contract: PROC-2
@@ -2536,6 +2627,8 @@ def status_report(now=None):
     hosted = {p["uuid"] for p in procs if p["host"] != "external"}
     health = read_server_health()
     server_ok, server_words = server_health(state[SERVER_UNIT], health.get("restarts", []), now)
+    if not server_ok and not ON_LINUX and remote_control_prompt_pending(read_server_log()):
+        server_words = f"waiting for the one-time answer to \"{REMOTE_CONTROL_PROMPT}\": {ENABLE_HINT}"
     saved = saved_contracts()
     login_state, login_ends = login_status(read_login(), now)
     glasses = None
@@ -3111,6 +3204,10 @@ def main(argv):
         cmd_logs()
     elif argv[1:] == ["launchd-install"]:
         cmd_launchd_install()
+    elif argv[1:] == ["enable-remote-control"]:
+        cmd_enable_remote_control()
+    elif argv[1:] == ["setup-check"]:
+        sys.exit(cmd_setup_check())
     elif len(argv) == 4 and argv[1] in ("open", "attach") and sorted(argv[2:]).count("--revive") == 1:
         cmd_open(next(a for a in argv[2:] if a != "--revive"), revive_forgotten=True)
     elif len(argv) == 3 and argv[1] in ("open", "attach"):
