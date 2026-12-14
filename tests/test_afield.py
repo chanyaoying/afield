@@ -2082,9 +2082,11 @@ class SetupPlan(unittest.TestCase):
         self.assertIn("even-terminal@0.10.5", miss[0]["fix"])
 
     def test_folder_trust_is_read_for_the_chosen_folder(self):
-        data = {"projects": {"/home/u": {"hasTrustDialogAccepted": True}}}
-        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir="/home/u/chats"))["trust"]["state"], "done")
-        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir="/elsewhere"))["trust"]["state"], "todo")
+        # a real folder: macOS rewrites paths like /home (an automount point) when they are resolved
+        base = os.path.realpath(tempfile.mkdtemp())
+        data = {"projects": {base: {"hasTrustDialogAccepted": True}}}
+        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir=base + "/chats"))["trust"]["state"], "done")
+        self.assertEqual(by_id(plan_for(facts=dict(claude_json=data), dir=base + "-elsewhere"))["trust"]["state"], "todo")
 
     def test_text_and_json_shapes(self):
         plan = plan_for(facts=dict(tmux=None))
