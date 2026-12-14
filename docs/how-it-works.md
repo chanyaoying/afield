@@ -181,7 +181,7 @@ lines. Steps 7 to 9 keep running.
 
 ## Session lifecycle
 
-![A phone-started chat runs under the Remote Control server, moves into a tmux window after 5 idle seconds and is then open. An open chat whose window dies is reopened up to 3 times, then marked failed. A chat you exit is closed. A retired or forgotten chat is forgotten.](img/session-lifecycle.svg)
+![A phone-started chat runs under the Remote Control server, moves into a tmux window after 5 idle seconds and is then open. An open chat whose window dies is reopened up to 3 times, then marked failed. A chat you exit is closed. A chat retired or forgotten from any state is forgotten.](img/session-lifecycle.svg)
 
 The diagram shows the states in the table below and what moves a chat between them. A chat
 started on the phone begins as a headless child of the server. Once it has been idle for 5 seconds,

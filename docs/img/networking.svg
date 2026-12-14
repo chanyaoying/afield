@@ -43,7 +43,7 @@
 
   <!-- Phone -->
   <rect class="box" x="10" y="140" width="190" height="70" rx="10"/>
-  <text class="title" x="105" y="168" text-anchor="middle">Claude app / claude.ai</text>
+  <text class="title" x="105" y="168" text-anchor="middle">Claude app / web</text>
   <text class="small" x="105" y="190" text-anchor="middle">phone, desktop or browser</text>
 
   <!-- Machine -->
@@ -65,7 +65,7 @@
   <text class="tag" x="415" y="404">LINUX ONLY (not supported on macOS)</text>
   <rect class="inner" x="415" y="418" width="230" height="64" rx="8"/>
   <text class="title" x="430" y="442">afield glasses proxy</text>
-  <text class="small" x="430" y="464">listens on the Even port (3456)</text>
+  <text class="small" x="430" y="464">listens on the Even port</text>
   <rect class="inner" x="685" y="418" width="220" height="64" rx="8"/>
   <text class="title" x="700" y="442">Even Terminal</text>
   <text class="small" x="700" y="464">127.0.0.1 only, wraps chats</text>
@@ -79,13 +79,13 @@
   <text class="small" x="105" y="285" text-anchor="middle">terminal</text>
 
   <!-- Glasses (Linux only) -->
-  <rect class="linux" x="10" y="340" width="190" height="64" rx="10"/>
-  <text class="title" x="105" y="368" text-anchor="middle">Even G2 glasses</text>
-  <text class="tag" x="105" y="390" text-anchor="middle">Linux only</text>
-  <rect class="linux" x="10" y="418" width="190" height="64" rx="10"/>
-  <text class="title" x="105" y="446" text-anchor="middle">Even app on phone</text>
-  <text class="small" x="105" y="468" text-anchor="middle">glasses pair with it</text>
-  <path class="lineL" d="M105 404 V416" marker-start="url(#ahL)" marker-end="url(#ahL)"/>
+  <rect class="linux" x="10" y="330" width="190" height="64" rx="10"/>
+  <text class="title" x="105" y="358" text-anchor="middle">Even G2 glasses</text>
+  <text class="tag" x="105" y="380" text-anchor="middle">Linux only</text>
+  <rect class="linux" x="10" y="430" width="190" height="64" rx="10"/>
+  <text class="title" x="105" y="458" text-anchor="middle">Even app on phone</text>
+  <text class="small" x="105" y="480" text-anchor="middle">glasses pair with it</text>
+  <path class="lineL" d="M105 394 V428" marker-start="url(#ahL)" marker-end="url(#ahL)"/>
 
   <!-- Machine connects OUT to the cloud -->
   <path class="line" d="M500 170 V92" marker-end="url(#ah)"/>
@@ -104,10 +104,10 @@
   <text class="small" x="212" y="262">Attach to tmux.</text>
 
   <!-- Even app to the proxy -->
-  <path class="lineL" d="M202 450 H413" marker-end="url(#ahL)"/>
-  <text class="small" x="210" y="426">HTTP + Even token.</text>
-  <text class="small" x="210" y="443">The Even app opens it.</text>
-  <text class="small" x="210" y="474">The phone must reach</text>
-  <text class="small" x="210" y="492">the machine, e.g. over</text>
-  <text class="small" x="210" y="510">Tailscale or the LAN.</text>
+  <path class="lineL" d="M202 462 H413" marker-end="url(#ahL)"/>
+  <text class="small" x="210" y="438">HTTP + Even token.</text>
+  <text class="small" x="210" y="455">The Even app opens it.</text>
+  <text class="small" x="210" y="486">The phone must reach</text>
+  <text class="small" x="210" y="504">the machine, e.g. over</text>
+  <text class="small" x="210" y="522">Tailscale or the LAN.</text>
 </svg>
