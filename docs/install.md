@@ -2,7 +2,9 @@
 
 [← back to the README](../README.md)
 
-afield runs on one always-on Linux machine, such as a home server or a homelab box. It sets up a
+afield runs on one always-on Linux machine, such as a home server or a homelab box. (An
+always-on Mac is supported experimentally: see [macOS](macos.md) and the README's
+[macOS section](../README.md#macos). The rest of this page is for Linux.) It sets up a
 few systemd user services, and you then reach your Claude Code chats from a terminal, the Claude
 phone app and, optionally, Even G2 glasses.
 

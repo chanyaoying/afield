@@ -58,8 +58,9 @@ access, and it never spreads your data or secrets to another device.
 
 ## Quick start
 
-Needs Linux with systemd user services, tmux, Python 3.10+, and Claude Code signed in with a plan
-that includes Remote Control. Even Terminal 0.10.x is needed only for the glasses.
+Needs Linux with systemd user services (or, experimentally, a Mac: see [macOS](#macos)), tmux,
+Python 3.10+, and Claude Code signed in with a plan that includes Remote Control. Even Terminal
+0.10.x is needed only for the glasses, which work on Linux only.
 
 ```sh
 git clone https://github.com/chanyaoying/afield.git ~/Projects/afield
@@ -70,6 +71,69 @@ afield                          # attach; Ctrl-b d leaves it running
 ```
 
 The [installation guide](docs/install.md) goes through each step, including what to check first.
+
+## macOS
+
+**Experimental.** afield also runs on an always-on Mac, such as an iMac or a Mac mini, with the
+terminal and the phone. It uses launchd launch agents instead of systemd. A laptop that sleeps is
+not supported: chats stop while the Mac sleeps. The Even G2 glasses (Even Terminal) are not
+supported on macOS, and `install.sh --with-even` refuses to run there.
+
+```sh
+brew install tmux node python@3.12     # afield needs Python 3.10 or newer
+npm install -g @anthropic-ai/claude-code
+claude auth login
+git clone https://github.com/chanyaoying/afield.git ~/Projects/afield
+cd ~/Projects/afield
+python3 -I bin/afield config set served_dir ~/afield-chats   # optional, see below
+./install.sh
+```
+
+- Run `./install.sh` from a normal Terminal window on the Mac, not over SSH: the launch agents
+  belong to your login session on the Mac itself.
+- Do not leave the served folder as the repo clone. Chats run in `served_dir` (default `~/afield`),
+  so point it at a folder of its own, as in the `config set` line above.
+- `install.sh` runs `install-macos.sh`, which checks the requirements, runs the tests, links
+  `afield`, the `/afield-retire` command and the skill, writes the three launch agents with
+  [`afield launchd-install`](docs/commands.md#macos-notes) and loads them.
+
+The installer tells you about three one-time steps:
+
+1. **Trust the served folder.** Run `cd <served_dir> && claude` and choose Yes to "trust this
+   folder", once.
+2. **Answer the Remote Control prompt.** Claude Code asks "Enable Remote Control? (y/n)" once. The
+   server agent cannot answer it, so until you do, `afield status` shows the server as
+   `activating` and phones cannot start chats. The installer offers to do it; or run it yourself:
+
+   ```sh
+   afield enable-remote-control
+   # type y, wait for "Remote Control is active", then press Ctrl-C
+   ```
+   It stops the server agent, asks the question in your terminal and loads the agent again.
+3. **Allow the Keychain read.** macOS may ask once whether `security` may read the
+   "Claude Code-credentials" Keychain item. Choose Always Allow. `phone_titles`, `archive_sync` and
+   `retire_archives` read your login from there (see
+   [At your own risk](docs/configuration.md#at-your-own-risk)).
+
+Then check it as on Linux: `afield status`, `afield doctor`, `afield new "My first chat"`.
+
+**After a restart.** Launch agents start when you log in, not at boot. For an unattended Mac, turn
+on automatic login (System Settings > Users & Groups; FileVault must be off for that) and stop it
+sleeping (`sudo pmset -a sleep 0`, or Energy settings). A LaunchDaemon, which would start at boot,
+is a possible alternative that is not built.
+
+**Where things live.** The launch agents are `~/Library/LaunchAgents/com.afield.plist`,
+`com.afield.tmux.plist` and `com.afield.supervisor.plist`. Logs are in `~/Library/Logs/afield/`
+(`afield.log`, `tmux.log`, `supervisor.log`); `afield logs` follows `supervisor.log`. Settings
+and state are in the same places as on Linux, `~/.config/afield/config.json` and
+`~/.local/state/afield/`.
+
+**Uninstall.** `./uninstall.sh --yes` stops the agents and removes them and the links. It keeps
+your settings, state, logs and chats. It stops every chat, so run it from a terminal that is not
+inside one.
+
+How macOS differs from Linux, and what has and has not been tested on a real Mac, is in
+[macOS](docs/macos.md) and the [Linux and macOS table](docs/how-it-works.md#linux-and-macos).
 
 ## Everyday use
 
@@ -92,8 +156,9 @@ can pick up its decisions and open items.
 - [Commands](docs/commands.md): every command, and what `afield list` shows
 - [Configuration](docs/configuration.md): settings, notes on retired chats, alerts when
   something breaks, the glasses' session list
-- [How it works](docs/how-it-works.md): the services, what the supervisor does, and verified
-  Claude Code behaviour
+- [How it works](docs/how-it-works.md): the services, networking, what the supervisor does, a
+  Linux and macOS comparison, and verified Claude Code behaviour
+- [macOS](docs/macos.md): the experimental macOS port, and what has been tested
 - [CONTRACTS.md](CONTRACTS.md): every Claude Code, Even, tmux and systemd detail afield relies on,
   and how `afield doctor` checks them
 - [SECURITY.md](SECURITY.md): what afield does with your login and files
