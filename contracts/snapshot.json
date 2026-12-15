@@ -80,9 +80,11 @@
   "BIN-1": {
    "found": [
     "/v1/sessions",
+    "Enable Remote Control?",
     "bridge-session",
     "bridgeSessionId",
     "ccr-byoc-2025-07-29",
+    "hasTrustDialogAccepted",
     "procStart",
     "sdk-ts",
     "sessionId",
@@ -95,6 +97,7 @@
     "agent",
     "agents",
     "all",
+    "allow-account-switch",
     "allow-dangerously-skip-permissions",
     "allowed",
     "allowed-tools",
@@ -275,9 +278,9 @@
    "found": [
     "Also scan shell history",
     "Don't show again",
-    "Esc to cancel",
     "Not now",
-    "Teach auto mode about your environment?"
+    "Teach auto mode about your environment?",
+    "to cancel"
    ]
   },
   "SESS-1": {
@@ -342,7 +345,7 @@
   }
  },
  "versions": {
-  "claude": "2.1.339",
+  "claude": "2.1.347",
   "even-terminal": "0.10.5",
   "tmux": "3.6"
  }
