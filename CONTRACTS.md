@@ -234,8 +234,9 @@ whole lines at the bottom of the screen; `dismiss_env_setup()` presses Down unti
 are lost again; a reordered one is not recognised either, with the same result.
 **Not critical:** a failure is reported but pauses nothing, since afield presses keys only on an
 exact match.
-**Check:** `check_env_setup_text`: the title, footer and option labels are in the binary. It cannot
-see their order (since 2.1.339 the binary no longer holds the option list as source), so a reordered
+**Check:** `check_env_setup_text`: the title, the footer's " to cancel" (since 2.1.347 the "Esc" is a
+separate key hint, so the whole footer is no longer in the binary) and the option labels are in the
+binary. It cannot see their order (since 2.1.339 the binary no longer holds the option list as source), so a reordered
 pop-up passes the check; `env_setup_prompt()` then does not recognise it and presses nothing.
 
 ## Session files (`~/.claude/sessions/<pid>.json`)

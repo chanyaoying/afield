@@ -342,7 +342,9 @@ def check_screen_text(ctx):
 
 # Only the words: since 2.1.339 the binary no longer holds the option list as source, so their order
 # cannot be read from it. env_setup_prompt() checks the order on screen before any key is pressed.
-ENV_SETUP_TEXT = ["Teach auto mode about your environment?", "Esc to cancel", "Also scan shell history",
+# Since 2.1.347 the footer's "Esc" is a separate key-hint element, so only " to cancel" is in the
+# binary as text; the full "Esc to cancel" line is still matched on screen by env_setup_prompt().
+ENV_SETUP_TEXT = ["Teach auto mode about your environment?", "to cancel", "Also scan shell history",
                   "Not now", "Don't show again"]
 
 
