@@ -89,6 +89,7 @@ can pick up its decisions and open items.
 
 - [Installation](docs/install.md): requirements, step-by-step setup, updating, the glasses,
   uninstalling
+- [Moving chats to another machine](docs/moving-sessions.md): by hand, for example laptop to homelab
 - [Commands](docs/commands.md): every command, and what `afield list` shows
 - [Configuration](docs/configuration.md): settings, notes on retired chats, alerts when
   something breaks, the glasses' session list
