@@ -2223,6 +2223,8 @@ def cmd_list(show_all=False):
         procs = {p["uuid"]: p for p in sorted(live_processes(pane_map(tmux_panes())), key=lambda p: p["host"] == "tmux")}
     running = len({p["uuid"] for p in procs.values() if p["host"] != "external"})
     rows = sorted((e for e in registry.values() if e["state"] != "forgotten"), key=lambda e: transcript_mtime(e["cwd"], e["uuid"]), reverse=True)
+    for problem in CONFIG_PROBLEMS:  # you may never run `afield status`
+        print(f"config: {problem}", file=sys.stderr)
     if not rows:
         print("No sessions tracked yet.")
     for entry in rows:
