@@ -34,6 +34,10 @@ shown by `afield status`.
 | `auto_trust_dirs` | `[]` | folders whose "trust this folder?" prompt is answered yes, e.g. `["~"]` (Claude Code never saves trust for the home folder, so it asks there on every launch) |
 | `adopt_ignore_dirs` | `[]` | folders (and their subfolders) whose glasses chats afield never moves into a window, e.g. the folder of a second Even Terminal you are trying out |
 
+`served_dir` must be a full path or start with `~/`. If `config.json` cannot be read (a stray comma,
+say), `retire_saves_memory`, `retire_archives`, `archive_sync` and `phone_titles` are off until you
+fix it, and the other settings are at their defaults. `afield config` shows the problem.
+
 ## Notes on retired chats
 
 With `retire_saves_memory` on (the default), retiring a chat (`afield retire`, `/afield-retire`, or

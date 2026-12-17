@@ -80,11 +80,9 @@
   "BIN-1": {
    "found": [
     "/v1/sessions",
-    "Enable Remote Control?",
     "bridge-session",
     "bridgeSessionId",
     "ccr-byoc-2025-07-29",
-    "hasTrustDialogAccepted",
     "procStart",
     "sdk-ts",
     "sessionId",
@@ -345,7 +343,7 @@
   }
  },
  "versions": {
-  "claude": "2.1.347",
+  "claude": "2.1.352",
   "even-terminal": "0.10.5",
   "tmux": "3.6"
  }

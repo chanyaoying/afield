@@ -918,9 +918,9 @@ class Config(unittest.TestCase):
         config, problems = rc.load_config(self.write({"max_open": 0}))
         self.assertEqual((config["max_open"], len(problems)), (6, 1))
 
-    def test_broken_json_keeps_the_defaults(self):
+    def test_broken_json_keeps_the_defaults_but_sends_nothing(self):
         config, problems = rc.load_config(self.write("{not json"))
-        self.assertEqual(config, rc.CONFIG_DEFAULTS)
+        self.assertEqual(config, {**rc.CONFIG_DEFAULTS, **dict.fromkeys(rc.OFF_WHEN_UNREADABLE, False)})
         self.assertEqual(len(problems), 1)
 
     def test_counts_must_be_whole_numbers(self):
@@ -1535,6 +1535,60 @@ class NewTitle(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             rc.cmd_new("-p do something")
         self.assertIn("cannot start with '-'", str(cm.exception))
+
+
+class PatchFixes(unittest.TestCase):
+    def config(self, text):
+        path = os.path.join(tempfile.mkdtemp(), "config.json")
+        with open(path, "w") as fh:
+            fh.write(text)
+        return rc.load_config(path)
+
+    def test_an_unreadable_config_turns_off_everything_that_sends_data(self):
+        config, problems = self.config('{"retire_saves_memory": false,}')
+        for key in rc.OFF_WHEN_UNREADABLE:
+            self.assertIs(config[key], False, key)
+        self.assertTrue(problems)
+
+    def test_a_mistyped_value_for_such_a_setting_means_off(self):
+        config, problems = self.config('{"retire_saves_memory": "false"}')
+        self.assertIs(config["retire_saves_memory"], False)
+        self.assertTrue(problems)
+
+    def test_served_dir_must_be_absolute_or_under_home(self):
+        for good in ("/srv/chats", "~", "~/chats"):
+            self.assertTrue(rc.config_value_ok("served_dir", good), good)
+        for bad in ("work", "$HOME/x", "./chats"):
+            self.assertFalse(rc.config_value_ok("served_dir", bad), bad)
+
+    def test_a_damaged_registry_is_an_error_and_a_missing_one_is_empty(self):
+        path = os.path.join(tempfile.mkdtemp(), "registry.json")
+        with mock.patch.object(rc, "REGISTRY", path):
+            self.assertEqual(rc.load(), {})
+            for text in ("{not json", "[]"):
+                with open(path, "w") as fh:
+                    fh.write(text)
+                with self.assertRaises(rc.RegistryError):
+                    rc.load()
+
+    def test_a_chat_too_old_to_reopen_is_dormant_not_starting(self):
+        entry, now = {"state": "open"}, 10 * rc.MAX_AGE_SECONDS
+        self.assertEqual(rc.describe(None, entry, mtime=now - rc.MAX_AGE_SECONDS - 1, now=now),
+                         "dormant (afield reopen)")
+        self.assertEqual(rc.describe(None, entry, mtime=now - 60, now=now), "starting")
+        self.assertEqual(rc.describe(None, entry, mtime=0, now=now), "starting")  # no transcript yet
+
+    def test_adopt_leaves_a_chat_with_no_messages_running(self):
+        proc = {"uuid": "abc", "name": "n", "host": "external", "cwd": "/tmp", "link": None, "pid": 1}
+        with mock.patch.object(rc, "Locked"), mock.patch.object(rc, "load", return_value={}), \
+                mock.patch.object(rc, "tmux_panes", return_value=[]), \
+                mock.patch.object(rc, "live_processes", return_value=[proc]), \
+                mock.patch.object(rc, "has_conversation", return_value=False), \
+                mock.patch.object(rc, "save") as save:
+            with self.assertRaises(SystemExit) as cm:
+                rc.cmd_adopt("abc")
+        self.assertIn("no messages yet", str(cm.exception))
+        save.assert_not_called()
 
 
 if __name__ == "__main__":

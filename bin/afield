@@ -77,7 +77,7 @@ import uuid as uuid_mod
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 HOME = os.path.expanduser("~")
 
 # --- config (~/.config/afield/config.json; every key optional, these are the defaults) ------
@@ -164,6 +164,8 @@ def config_value_ok(key, value, defaults=CONFIG_DEFAULTS):
         return isinstance(value, kinds) and not isinstance(value, bool) and value > 0
     if isinstance(want, list):
         return isinstance(value, list) and all(isinstance(v, str) for v in value)
+    if key == "served_dir":  # the services start in different folders: a relative path differs in each
+        return isinstance(value, str) and (value.startswith(("/", "~/")) or value == "~")
     if key == "alerts_url":  # plain http only to this machine: the body and signature are not secret-safe
         return isinstance(value, str) and (value.startswith("https://") or bool(
             re.match(r"http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$)", value)))
@@ -245,6 +247,11 @@ def config_help(config, path, defaults=CONFIG_DEFAULTS, help_=CONFIG_HELP, apply
     return "\n".join(lines)
 
 
+# Settings that send your data somewhere or are on unless you turn them off. If your choice cannot
+# be read, they are off: a typo must not turn back on what you switched off.
+OFF_WHEN_UNREADABLE = ("retire_saves_memory", "archive_sync", "phone_titles", "retire_archives")
+
+
 def load_config(path=None, defaults=CONFIG_DEFAULTS):
     """(config, problems): the defaults overlaid with the file's values. A missing file is fine;
     an unreadable one, an unknown key or a value of the wrong type is a problem and is ignored."""
@@ -255,8 +262,11 @@ def load_config(path=None, defaults=CONFIG_DEFAULTS):
     except FileNotFoundError:
         return config, problems
     except (OSError, ValueError) as err:
-        return config, [f"cannot read {path or CONFIG_PATH}: {err}"]
+        config.update({k: False for k in OFF_WHEN_UNREADABLE if k in config})
+        return config, [f"cannot read {path or CONFIG_PATH}: {err} (memory notes and API features are "
+                        "off until it is fixed; other settings are at their defaults)"]
     if not isinstance(data, dict):
+        config.update({k: False for k in OFF_WHEN_UNREADABLE if k in config})
         return config, [f"{path or CONFIG_PATH}: expected a JSON object"]
     for key, value in data.items():
         if key not in defaults:
@@ -264,7 +274,9 @@ def load_config(path=None, defaults=CONFIG_DEFAULTS):
         elif config_value_ok(key, value, defaults):
             config[key] = value
         else:
-            problems.append(f"{key}: {value!r} is not a valid value (default {defaults[key]!r})")
+            if key in OFF_WHEN_UNREADABLE:
+                config[key] = False
+            problems.append(f"{key}: {value!r} is not a valid value (using {config[key]!r})")
     return config, problems
 
 
@@ -1706,12 +1718,22 @@ class Locked:
         self.fh.close()
 
 
+class RegistryError(Exception):
+    """The registry is there but cannot be used. Treating it as empty would overwrite it."""
+
+
 def load():
     try:
         with open(REGISTRY) as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
+            registry = json.load(fh)
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as err:
+        raise RegistryError(f"cannot read {REGISTRY}: {err}. Nothing was changed; repair the file, "
+                            "or move it aside to start with an empty one.") from None
+    if not isinstance(registry, dict):
+        raise RegistryError(f"{REGISTRY} is not a JSON object. Nothing was changed.")
+    return registry
 
 
 def save(registry):
@@ -1726,6 +1748,8 @@ def save(registry):
     tmp = f"{REGISTRY}.tmp"
     with open(tmp, "w") as fh:
         fh.write(text)
+        fh.flush()
+        os.fsync(fh.fileno())  # or a power cut can leave an empty file behind the rename
     os.replace(tmp, REGISTRY)
 
 
@@ -2072,6 +2096,8 @@ def tick(state):
 
 def supervise():
     log("afield supervisor started")
+    for problem in CONFIG_PROBLEMS:
+        log(f"config: {problem}")
     try:  # the registry names your chats and their phone links: yours only (the files inside follow)
         os.makedirs(STATE_DIR, exist_ok=True)
         os.chmod(STATE_DIR, 0o700)
@@ -2114,10 +2140,12 @@ def find(registry, key):
     return matches[0]
 
 
-def describe(proc, entry, running=0, limit=MAX_OPEN):
+def describe(proc, entry, running=0, limit=MAX_OPEN, mtime=None, now=None):
     """running: sessions afield hosts right now, for explaining why an open one is not up."""
     if proc is None:
         if entry["state"] == "open":
+            if mtime and (time.time() if now is None else now) - mtime > MAX_AGE_SECONDS:
+                return "dormant (afield reopen)"  # select_reopen leaves it alone
             return f"queued ({running} running, the most at once)" if running >= limit else "starting"
         if entry["state"] == "failed":
             return "failed (afield reopen)"
@@ -2200,7 +2228,8 @@ def cmd_list(show_all=False):
     for entry in rows:
         proc = procs.get(entry["uuid"])
         mem = memory_words(rss_bytes(proc["pid"])) if proc else ""
-        print(f"{entry['uuid'][:8]}  {window_name(entry):30}  {describe(proc, entry, running):34}  {mem:>7}  "
+        state = describe(proc, entry, running, mtime=transcript_mtime(entry["cwd"], entry["uuid"]))
+        print(f"{entry['uuid'][:8]}  {window_name(entry):30}  {state:34}  {mem:>7}  "
               f"https://claude.ai/code/{entry.get('link') or '?'}")
     if not show_all:
         return
@@ -2524,6 +2553,8 @@ def cmd_adopt(key, revive_forgotten=False):
         if proc["host"] != "external":
             print("That session is already kept by afield.")
             return
+        if not has_conversation(proc["cwd"], proc["uuid"]):  # stopping it would leave nothing to resume
+            sys.exit(f"afield: {key} has no messages yet. Send one, then adopt it.")
         entry = registry.get(proc["uuid"])
         if entry is None or entry.get("state") == "forgotten":
             entry = registry[proc["uuid"]] = dict(uuid=proc["uuid"], name=proc["name"] or proc["uuid"][:8])
@@ -2827,4 +2858,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv)
+    try:
+        main(sys.argv)
+    except RegistryError as err:
+        sys.exit(f"afield: {err}")
