@@ -44,6 +44,10 @@ the repo clone. After changing one that the launch agents use, rerun `./install.
 the plists in `~/Library/LaunchAgents/`, and a changed server or tmux agent takes the new value
 the next time it restarts, which restarts every session. See [macOS](macos.md).
 
+`served_dir` must be a full path or start with `~/`. If `config.json` cannot be read (a stray comma,
+say), `retire_saves_memory`, `retire_archives`, `archive_sync` and `phone_titles` are off until you
+fix it, and the other settings are at their defaults. `afield config` shows the problem.
+
 ## Notes on retired chats
 
 With `retire_saves_memory` on (the default), retiring a chat (`afield retire`, `/afield-retire`, or

@@ -95,7 +95,10 @@ case $EVEN in
   install)
     link systemd/even-terminal.service $UNITS/even-terminal.service ;;
   remove)
-    systemctl --user disable --now even-terminal.service 2>/dev/null || true
+    # Only afield's own unit: an even-terminal.service you wrote yourself is left alone.
+    case "$(readlink $UNITS/even-terminal.service 2>/dev/null)" in
+      */systemd/even-terminal.service) systemctl --user disable --now even-terminal.service 2>/dev/null || true ;;
+    esac
     if old_even; then env -u TMUX tmux -L default kill-session -t even; fi
     rm -f $UNITS/even-terminal.service.d/50-afield-config.conf
     if [ -L $UNITS/even-terminal.service ]; then rm $UNITS/even-terminal.service; echo "removed $UNITS/even-terminal.service"; fi ;;
