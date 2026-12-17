@@ -4,6 +4,8 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Changed: `afield list` also says when `config.json` has a problem.
+
 ## v0.3.2 (2026-12-18)
 
 - Fixed: with Claude Code 2.1.347, SCREEN-2 failed although nothing afield does had changed.
