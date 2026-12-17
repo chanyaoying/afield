@@ -12,7 +12,7 @@ Type=simple
 Slice=afield.slice
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 # With Even in Tailscale mode, wait until Tailscale has an IPv4 address.
-ExecStartPre=/bin/sh -c 'command -v tailscale >/dev/null || exit 0; for i in $(seq 1 60); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 2; done; echo "tailscale not ready" >&2; exit 1'
+ExecStartPre=/bin/sh -c 'command -v tailscale >/dev/null || exit 0; grep -qsE "mode.{1,6}tailscale" "%h/.even-terminal/config.json" || exit 0; for i in $(seq 1 60); do tailscale ip -4 >/dev/null 2>&1 && exit 0; sleep 2; done; echo "tailscale not ready" >&2; exit 1'
 ExecStart=/usr/bin/env python3 -I %h/.local/bin/afield even-proxy
 Restart=always
 RestartSec=5

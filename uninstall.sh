@@ -11,7 +11,11 @@ set -euo pipefail
 [ "$(uname -s)" = Darwin ] && exec "$(cd "$(dirname "$0")" && pwd)/uninstall-macos.sh" "$@"
 [ "${1:-}" = --yes ] || { sed -n '2,9p' "$0" >&2; exit 2; }
 UNITS=~/.config/systemd/user
-ALL="afield.target afield-supervisor.service afield.service afield-tmux.service even-terminal.service afield-even-proxy.service"
+ALL="afield.target afield-supervisor.service afield.service afield-tmux.service afield-even-proxy.service"
+# An even-terminal.service you wrote yourself is left alone: only the one that links to afield's goes.
+case "$(readlink "$UNITS/even-terminal.service" 2>/dev/null)" in
+  */systemd/even-terminal.service) ALL="$ALL even-terminal.service" ;;
+esac
 
 systemctl --user stop afield.target $ALL 2>/dev/null || true
 # Here disabling is what we want: it removes the links, including the unit files themselves.

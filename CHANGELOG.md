@@ -24,6 +24,27 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 - Fixed (found on a real Mac): the login is read from the macOS Keychain, where Claude Code keeps
   it, instead of a file that does not exist there.
+- Fixed: SECURITY.md said the API features were off by default.
+- Fixed: `afield setup` showed a trusted `~/...` folder as not trusted, failed the sign-in check when
+  `claude auth status` gave no end date or did not answer, and did not say when `~/.local/bin` is
+  missing from PATH.
+- Fixed: on macOS, the advised `launchctl kickstart -k` did not apply changed service settings.
+
+## v0.3.2 (2026-12-18)
+
+- Fixed: with Claude Code 2.1.347, SCREEN-2 failed although nothing afield does had changed.
+- Fixed: a `config.json` that could not be read put every setting back to its default, so memory
+  notes you had turned off came back on. Those and the API features are now off until it is fixed.
+- Fixed: a `registry.json` that could not be read was taken for an empty one and overwritten. afield
+  now changes nothing and says so.
+- Fixed: a relative `served_dir` (or one with `$HOME`) was accepted, and each service resolved it
+  differently. It must be a full path or start with `~/`.
+- Fixed: a chat idle for over 14 days showed `starting` for ever after a reboot. It now shows
+  `dormant (afield reopen)`.
+- Fixed: `afield adopt` on a chat with no messages yet could stop it with nothing to resume.
+- Fixed: with Tailscale installed but unused, the glasses services waited for it and never started.
+- Fixed: `uninstall.sh` and `install.sh --without-even` disabled an `even-terminal.service` you had
+  written yourself.
 
 ## v0.3.1 (2026-12-12)
 

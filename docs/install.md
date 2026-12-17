@@ -32,6 +32,10 @@ instructions:
 npm install -g @evenrealities/even-terminal@0.10.5
 ```
 
+Know before you add the glasses: their service starts Even Terminal with Bash, Edit and Write
+pre-approved, so a prompt from the glasses can run commands and change files without asking. See
+[SECURITY.md](../SECURITY.md).
+
 afield's glasses support works with Even Terminal 0.10.x. Version 0.20 changed how it connects
 to Claude, so it isn't supported yet, and `install.sh --with-even` stops if it finds it.
 
