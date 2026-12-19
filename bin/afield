@@ -3211,8 +3211,7 @@ def cmd_logs():
 
 def make_terminal_ready(entry):
     """Move or reopen one session now instead of waiting for the supervisor."""
-    invs = invocations()
-    record_all_restarts(state, invs, time.time())
+    invs = invocations()  # restart counts are the supervisor's to record: one run has nothing to compare
     panes = tmux_panes()
     if entry["uuid"] in windowed_uuids(panes):
         return True
