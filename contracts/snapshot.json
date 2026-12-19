@@ -64,6 +64,7 @@
     "apiProvider",
     "authMethod",
     "configDirectory",
+    "consoleProfileSignInFirst",
     "consoleProfileSignInOffered",
     "email",
     "loggedIn",
@@ -343,7 +344,7 @@
   }
  },
  "versions": {
-  "claude": "2.1.352",
+  "claude": "2.1.353",
   "even-terminal": "0.10.5",
   "tmux": "3.6"
  }
