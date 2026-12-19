@@ -4,6 +4,12 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.3 (2026-12-19)
+
+- Fixed: `afield open <chat>` (and `reopen`) crashed with `NameError: name 'state' is not defined`
+  for a chat that had no window yet. A new test now fails on any name a function reads but nothing
+  defines.
+
 ## v0.3.2 (2026-12-18)
 
 - Fixed: with Claude Code 2.1.347, SCREEN-2 failed although nothing afield does had changed.

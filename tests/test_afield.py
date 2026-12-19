@@ -1538,6 +1538,62 @@ class NewTitle(unittest.TestCase):
 
 
 class PatchFixes(unittest.TestCase):
+    def test_opening_a_chat_that_has_a_window_does_not_need_supervisor_state(self):
+        with mock.patch.object(rc, "invocations", return_value={}), \
+                mock.patch.object(rc, "tmux_panes", return_value=[]), \
+                mock.patch.object(rc, "windowed_uuids", return_value={"abc"}):
+            self.assertTrue(rc.make_terminal_ready({"uuid": "abc", "name": "n"}))
+
+    def test_every_name_a_function_reads_is_defined(self):
+        import ast, builtins
+        with open(path) as fh:
+            tree = ast.parse(fh.read())
+        module = set()
+
+        def top(node):  # names bound outside any function
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                    module.add(child.name)
+                    if isinstance(child, ast.ClassDef):
+                        top(child)
+                    continue
+                if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                    module.add(child.id)
+                elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                    module.update(a.asname or a.name.split(".")[0] for a in child.names)
+                elif isinstance(child, ast.ExceptHandler) and child.name:
+                    module.add(child.name)
+                top(child)
+        top(tree)
+        bad = []
+        outer = []  # functions not inside another function: an inner one may read its parent's names
+
+        def collect(node):
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, ast.FunctionDef):
+                    outer.append(child)
+                else:
+                    collect(child)
+        collect(tree)
+        for fn in outer:
+            local = {a.arg for a in ast.walk(fn) if isinstance(a, ast.arg)}  # parameters, also of inner functions
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                    local.add(n.id)
+                elif isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+                    local.add(n.name)
+                elif isinstance(n, ast.ExceptHandler) and n.name:
+                    local.add(n.name)
+                elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                    local |= {a.asname or a.name.split(".")[0] for a in n.names}
+                elif isinstance(n, (ast.Global, ast.Nonlocal)):
+                    local |= set(n.names)
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in local \
+                        and n.id not in module and n.id != "__file__" and not hasattr(builtins, n.id):
+                    bad.append(f"{fn.name}: {n.id}")
+        self.assertEqual(bad, [])
+
     def config(self, text):
         path = os.path.join(tempfile.mkdtemp(), "config.json")
         with open(path, "w") as fh:
