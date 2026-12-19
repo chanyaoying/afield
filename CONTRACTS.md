@@ -189,8 +189,10 @@ new shape: run it with `--candidate`.
 ### SCREEN-1
 
 **Assumption:** the TUI shows:
-- "Yes, I trust this folder" and "Accessing workspace:" (the trust prompt that `trust_prompt_dir()`
-  and `answer_trust()` answer for `~` only)
+- "Yes, I trust this folder" and the title "Trust this folder?", with the folder on the line below
+  (the trust prompt that `trust_prompt_dir()` and `answer_trust()` answer for the folders you
+  listed in `auto_trust_dirs`). Claude Code 2.1.352 and earlier put it under "Accessing workspace:"
+  instead; both are read. The first option is "No, exit"; one Down moves to "Yes".
 - "standing down" and "remote-control is active" (`stood_down()` relaunches a window whose Remote
   Control gave up, code 4090)
 - `❯` (the selection marker)

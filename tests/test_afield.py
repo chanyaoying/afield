@@ -232,6 +232,22 @@ class Trust(unittest.TestCase):
    Yes, I trust this folder
 """
 
+    PROMPT_353 = """
+ Trust this folder?
+
+ /home/alice
+
+ Files here can run code without asking. Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+"""
+
+    def test_the_2_1_353_prompt_folder_is_read(self):
+        self.assertEqual(rc.trust_prompt_dir(self.PROMPT_353), "/home/alice")
+
     def test_prompt_folder_is_read(self):
         self.assertEqual(rc.trust_prompt_dir(self.PROMPT), "/home/alice")
 

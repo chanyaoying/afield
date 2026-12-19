@@ -4,6 +4,12 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.4 (2026-12-19)
+
+- Fixed: Claude Code 2.1.353 words its trust screen differently ("Trust this folder?", not
+  "Accessing workspace:"), which would have failed SCREEN-1 and paused moving and adopting chats,
+  archive sync and link writes, and left `auto_trust_dirs` folders unanswered. Both wordings work.
+
 ## v0.3.3 (2026-12-19)
 
 - Fixed: `afield open <chat>` (and `reopen`) crashed with `NameError: name 'state' is not defined`
