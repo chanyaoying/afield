@@ -4,6 +4,10 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Fixed: Claude Code 2.1.353 words its trust screen differently ("Trust this folder?", not
+  "Accessing workspace:"), which would have failed SCREEN-1 and paused moving and adopting chats,
+  archive sync and link writes. Both wordings work.
+
 - Added: `afield setup`, a guided installer for Linux and macOS (checks prerequisites with the exact
   fix, shows the plan and asks before changing anything, runs `install.sh`, then the one-time steps
   and `afield doctor`; `--yes`, `--dry-run`, `--json`, `--dir`, `--with-even`), and

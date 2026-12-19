@@ -2407,7 +2407,9 @@ def trust_prompt_dir(screen):  # contract: SCREEN-1
     if not any("Yes, I trust this folder" in l for l in lines):
         return None
     for i, line in enumerate(lines[:-1]):
-        if line.startswith("Accessing workspace:"):
+        # Until 2.1.352 the folder follows "Accessing workspace:"; 2.1.353 titles the screen
+        # "Trust this folder?" and puts the folder under it.
+        if line.startswith("Accessing workspace:") or line == "Trust this folder?":
             return lines[i + 1]
     return None
 
