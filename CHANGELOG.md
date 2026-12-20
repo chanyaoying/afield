@@ -32,6 +32,12 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 - Fixed (found on a real Mac): the login is read from the macOS Keychain, where Claude Code keeps
   it, instead of a file that does not exist there.
 
+- Fixed: SECURITY.md said the API features were off by default.
+- Fixed: `afield setup` showed a trusted `~/...` folder as not trusted, failed the sign-in check when
+  `claude auth status` gave no end date or did not answer, and did not say when `~/.local/bin` is
+  missing from PATH.
+- Fixed: on macOS, the advised `launchctl kickstart -k` did not apply changed service settings.
+
 ## v0.3.6 (2026-12-20)
 
 - Changed: `afield list` also says when `config.json` has a problem.

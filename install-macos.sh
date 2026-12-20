@@ -65,9 +65,12 @@ for label in com.afield.tmux com.afield com.afield.supervisor; do
   plist=$HOME/Library/LaunchAgents/$label.plist
   if ! loaded "$label"; then
     launchctl bootstrap "$DOMAIN" "$plist"; echo "loaded  $label"
-  elif [ "$(state_of "$label")" = changed ] && [ "$label" != com.afield.supervisor ]; then
+  elif [ "$(state_of "$label")" = changed ] && [ "$label" = com.afield.supervisor ]; then
+    # launchd reads a plist only when it loads it; reloading the supervisor touches no session.
+    launchctl bootout "$DOMAIN/$label"; sleep 2; launchctl bootstrap "$DOMAIN" "$plist"; echo "reloaded $label"
+  elif [ "$(state_of "$label")" = changed ]; then
     echo "NOTE: $label's settings changed. It applies the next time it restarts, which restarts every session:" >&2
-    echo "      launchctl kickstart -k $DOMAIN/$label   (pick a quiet moment)" >&2
+    echo "      launchctl bootout $DOMAIN/$label; sleep 2; launchctl bootstrap $DOMAIN $plist   (pick a quiet moment)" >&2
   fi
 done
 launchctl kickstart -k "$DOMAIN/com.afield.supervisor"

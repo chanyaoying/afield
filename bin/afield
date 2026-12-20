@@ -1039,7 +1039,7 @@ def folder_trusted(folder, data):
     projects = data.get("projects") if isinstance(data, dict) else None
     if not isinstance(projects, dict):
         return False
-    path = os.path.realpath(folder)
+    path = os.path.realpath(os.path.expanduser(folder))
     while True:
         record = projects.get(path)
         if isinstance(record, dict) and record.get("hasTrustDialogAccepted") is True:  # contract: BIN-1
@@ -1219,7 +1219,7 @@ def setup_prerequisites(platform, answers, facts):
         ("tmux", "tmux is installed", bool(facts.get("tmux")), install_tmux),
         ("python", "Python 3.10 or newer", bool(facts.get("python_ok")), install_python),
         ("session", f"A {session[0]} is available", bool(facts.get("session")), session[1]),
-        ("login", "Claude Code is signed in", login in ("ok", "soon"), "claude auth login   (opens a browser; only you can do this)"),
+        ("login", "Claude Code is signed in", login not in ("signed_out", "ended"), "claude auth login   (opens a browser; only you can do this)"),
     ]
     if answers.get("even") == "install" and not mac:
         version = facts.get("even_version") or ""
@@ -1288,6 +1288,13 @@ CONFIG_PATH_HINT = "~/.config/afield/config.json"
 def setup_install_flags(platform, even):
     """The flags install.sh gets. On macOS none: it takes only --without-even, which does nothing."""
     return [] if platform == "macos" else {"install": ["--with-even"], "remove": ["--without-even"]}.get(even, [])
+
+
+def path_hint(path, home=HOME):
+    """What to add when `afield` would not be found (usual on a Mac), or None."""
+    if f"{home}/.local/bin" in path.split(os.pathsep):
+        return None
+    return 'First add ~/.local/bin to your PATH: export PATH="$HOME/.local/bin:$PATH" (and in your shell profile).'
 
 
 def setup_missing(plan):
@@ -1359,6 +1366,9 @@ def setup_summary(plan, results):
         lines.append(f"  {word:8}{s['title']}")
     verified = results.get("doctor") in ("ran", "done")
     lines.append("Verified: afield doctor passed." if verified else "Not verified: run `afield doctor`.")
+    hint = path_hint(os.environ.get("PATH", ""))
+    if hint:
+        lines.append(hint)
     lines.append("Next: afield new \"My first chat\", then `afield` to attach (Ctrl-b d leaves it running).")
     return lines
 
@@ -3190,7 +3200,7 @@ def cmd_config_set(key, words=None, unset=False):
     print(f"To apply it, run {repo}/install.sh (sessions keep running).")
     if how == "restart":
         print("It fully applies only once the services restart, which restarts every session "
-              f"({'systemctl --user restart afield.target' if ON_LINUX else 'launchctl kickstart -k gui/%d/com.afield.tmux' % os.getuid()}"
+              f"({'systemctl --user restart afield.target' if ON_LINUX else 'on a Mac, the reboot; or bootout and bootstrap the launch agents, see docs/macos.md'}"
               ", or a reboot). Pick a quiet moment.")
 
 
