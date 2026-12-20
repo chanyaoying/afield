@@ -2313,5 +2313,21 @@ class OpenFix(unittest.TestCase):
         self.assertEqual(bad, [])
 
 
+class PortFirstRun(unittest.TestCase):
+    def test_trust_is_found_for_a_folder_written_with_a_tilde(self):
+        path = os.path.realpath(os.path.expanduser("~/afield-test-chats"))
+        data = {"projects": {path: {"hasTrustDialogAccepted": True}}}
+        self.assertTrue(rc.folder_trusted("~/afield-test-chats", data))
+
+    def test_only_a_known_bad_login_fails_setup(self):
+        for state, met in (("ok", True), ("soon", True), ("unknown", True), ("signed_out", False), ("ended", False)):
+            missing = [s["id"] for s in rc.setup_missing(plan_for(facts=dict(login=state)))]
+            self.assertEqual("check-login" not in missing, met, state)
+
+    def test_path_hint_only_when_the_command_would_not_be_found(self):
+        self.assertIsNone(rc.path_hint("/usr/bin:/h/.local/bin", "/h"))
+        self.assertIn('export PATH="$HOME/.local/bin:$PATH"', rc.path_hint("/usr/bin", "/h"))
+
+
 if __name__ == "__main__":
     unittest.main()
