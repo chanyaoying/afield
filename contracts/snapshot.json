@@ -81,9 +81,11 @@
   "BIN-1": {
    "found": [
     "/v1/sessions",
+    "Enable Remote Control?",
     "bridge-session",
     "bridgeSessionId",
     "ccr-byoc-2025-07-29",
+    "hasTrustDialogAccepted",
     "procStart",
     "sdk-ts",
     "sessionId",
