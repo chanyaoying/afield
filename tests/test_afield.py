@@ -1237,7 +1237,7 @@ class Config(unittest.TestCase):
         config, problems = rc.load_config(self.write(
             {"max_opn": 3, "max_open": "3", "archive_sync": 1, "idle_seconds": True, "auto_trust_dirs": [1]}))
         self.assertEqual(len(problems), 5)
-        self.assertEqual(config, rc.CONFIG_DEFAULTS)
+        self.assertEqual(config, {**rc.CONFIG_DEFAULTS, "archive_sync": False})  # mistyped: off
 
     def test_zero_or_negative_numbers_are_refused(self):
         config, problems = rc.load_config(self.write({"max_open": 0}))
