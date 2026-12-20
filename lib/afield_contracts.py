@@ -306,7 +306,7 @@ def check_binary_names(ctx):
                   [f"{n!r} no longer appears in {ctx.claude}" for n in missing], {"found": sorted(found)})
 
 
-SCREEN_TEXT = ["Yes, I trust this folder", "Accessing workspace:", "standing down",
+SCREEN_TEXT = ["Yes, I trust this folder", "Trust this folder?", "standing down",
                "remote-control is active", "❯",
                "to interrupt"]  # the footer "esc to interrupt": the binary joins it from parts
 
@@ -532,7 +532,7 @@ def check_bridge_line(ctx):
     return result("TRANS-2", FAIL if problems else OK, problems, {"keys": sorted(keys)})
 
 
-KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts"}
+KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts", "remote-control", "claude-desktop"}
 
 
 @contract("TRANS-3", "live", "transcripts start with entrypoint/cwd/timestamp; glasses chats are sdk-ts",

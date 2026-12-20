@@ -6,6 +6,23 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 - Changed: `afield list` also says when `config.json` has a problem.
 
+## v0.3.5 (2026-12-20)
+
+- Fixed: `afield doctor` no longer reports the transcript entrypoint values `remote-control` and
+  `claude-desktop` as a change (TRANS-3). Neither is a glasses chat.
+
+## v0.3.4 (2026-12-19)
+
+- Fixed: Claude Code 2.1.353 words its trust screen differently ("Trust this folder?", not
+  "Accessing workspace:"), which would have failed SCREEN-1 and paused moving and adopting chats,
+  archive sync and link writes, and left `auto_trust_dirs` folders unanswered. Both wordings work.
+
+## v0.3.3 (2026-12-19)
+
+- Fixed: `afield open <chat>` (and `reopen`) crashed with `NameError: name 'state' is not defined`
+  for a chat that had no window yet. A new test now fails on any name a function reads but nothing
+  defines.
+
 ## v0.3.2 (2026-12-18)
 
 - Fixed: with Claude Code 2.1.347, SCREEN-2 failed although nothing afield does had changed.

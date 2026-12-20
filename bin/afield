@@ -77,7 +77,7 @@ import uuid as uuid_mod
 import urllib.request
 from datetime import datetime, timezone
 
-VERSION = "0.3.2"
+VERSION = "0.3.5"
 HOME = os.path.expanduser("~")
 
 # --- config (~/.config/afield/config.json; every key optional, these are the defaults) ------
@@ -1628,7 +1628,9 @@ def trust_prompt_dir(screen):  # contract: SCREEN-1
     if not any("Yes, I trust this folder" in l for l in lines):
         return None
     for i, line in enumerate(lines[:-1]):
-        if line.startswith("Accessing workspace:"):
+        # Until 2.1.352 the folder follows "Accessing workspace:"; 2.1.353 titles the screen
+        # "Trust this folder?" and puts the folder under it.
+        if line.startswith("Accessing workspace:") or line == "Trust this folder?":
             return lines[i + 1]
     return None
 
@@ -2437,8 +2439,7 @@ def cmd_logs():
 
 def make_terminal_ready(entry):
     """Move or reopen one session now instead of waiting for the supervisor."""
-    invs = invocations()
-    record_all_restarts(state, invs, time.time())
+    invs = invocations()  # restart counts are the supervisor's to record: one run has nothing to compare
     panes = tmux_panes()
     if entry["uuid"] in windowed_uuids(panes):
         return True
