@@ -4,7 +4,11 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.6 (2026-12-20)
+
 - Changed: `afield list` also says when `config.json` has a problem.
+- Added: [docs/moving-sessions.md](docs/moving-sessions.md), moving chats to another machine by hand
+  (not yet tested end to end).
 
 ## v0.3.5 (2026-12-20)
 
