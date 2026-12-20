@@ -4,6 +4,8 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Changed: `afield list` also says when `config.json` has a problem.
+
 ## v0.3.5 (2026-12-20)
 
 - Fixed: `afield doctor` no longer reports the transcript entrypoint values `remote-control` and
