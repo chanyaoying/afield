@@ -4,6 +4,11 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.5 (2026-12-20)
+
+- Fixed: `afield doctor` no longer reports the transcript entrypoint values `remote-control` and
+  `claude-desktop` as a change (TRANS-3). Neither is a glasses chat.
+
 ## v0.3.4 (2026-12-19)
 
 - Fixed: Claude Code 2.1.353 words its trust screen differently ("Trust this folder?", not

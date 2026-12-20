@@ -481,6 +481,19 @@ class TranscriptChecks(unittest.TestCase):
         self.assertEqual(self.check(c.check_compact_json)["status"], c.FAIL)
 
 
+class EntrypointCheck(unittest.TestCase):
+    def check(self, *values):
+        found = [{"uuid": "u" * 36, "entrypoint": value, "cwd": "/w"} for value in values]
+        with Patched(recent_transcripts=lambda max_age=0: found):
+            return c.check_entrypoints(c.Ctx(rc))
+
+    def test_values_from_the_phone_and_the_desktop_app_are_known(self):
+        self.assertEqual(self.check("cli", "sdk-ts", "remote-control", "claude-desktop")["status"], c.OK)
+
+    def test_an_unknown_value_is_reported(self):
+        self.assertEqual(self.check("sdk-new")["status"], c.CHANGED)
+
+
 class EvenGlassesChecks(unittest.TestCase):
     """EVEN-4/EVEN-5: what afield even-proxy relies on."""
 

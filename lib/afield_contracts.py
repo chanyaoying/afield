@@ -532,7 +532,7 @@ def check_bridge_line(ctx):
     return result("TRANS-2", FAIL if problems else OK, problems, {"keys": sorted(keys)})
 
 
-KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts"}
+KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts", "remote-control", "claude-desktop"}
 
 
 @contract("TRANS-3", "live", "transcripts start with entrypoint/cwd/timestamp; glasses chats are sdk-ts",

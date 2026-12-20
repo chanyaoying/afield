@@ -305,6 +305,8 @@ behaviour end to end.
 - `cli` (interactive)
 - `sdk-cli`
 - `sdk-ts` (Agent SDK, used by Even Terminal for glasses-started chats)
+- `remote-control` and `claude-desktop` (seen with Claude Code 2.1.346 and later transcripts; not
+  glasses chats)
 
 `recent_transcripts()` reads these, and `should_adopt()` adopts only `sdk-ts` chats into windows.
 **If it breaks:** glasses-started chats stay off the terminal and phone.
