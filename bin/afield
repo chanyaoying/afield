@@ -83,6 +83,7 @@ import sys
 import threading
 import time
 import uuid as uuid_mod
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -100,7 +101,7 @@ CONFIG_DEFAULTS = {
     "defer_above_gb": 5,           # no more reopens once the sessions use this much
     "idle_seconds": 5,             # idle this long before a session is moved, adopted or relaunched
     # These call Anthropic's undocumented sessions API (beta), which can change.
-    "archive_sync": True,          # archiving a chat in the app retires it here
+    "archive_sync": True,          # archiving or deleting a chat in the app retires it here
     "retire_archives": False,      # `afield retire` also archives the chat in the app
     "retire_saves_memory": True,   # retiring a chat writes a short note on it into Claude Code's memory
     "phone_titles": True,          # name windows after the chat's title in the app
@@ -135,7 +136,7 @@ CONFIG_HELP = {
     "memory_max_gb": ("hard memory cap for all sessions together (afield.slice; soft at 75%)", "install"),
     "defer_above_gb": ("no more reopens once the sessions use this much memory", "supervisor"),
     "idle_seconds": ("idle this long before a session is moved, adopted or relaunched", "supervisor"),
-    "archive_sync": ("archiving a running chat in the app retires it here (unofficial API)", "supervisor"),
+    "archive_sync": ("archiving or deleting a running chat in the app retires it here (unofficial API)", "supervisor"),
     "phone_titles": ("name windows after the chat's title in the app (unofficial API)", "supervisor"),
     "retire_archives": ("`afield retire` also archives the chat in the app (unofficial API, your "
                         "Claude login; at your own risk)", "supervisor"),
@@ -2020,6 +2021,22 @@ def fetch_statuses():
         return None
 
 
+def link_deleted(link, others):
+    """Whether you deleted this chat in the app: its link is gone (404). An archived chat still
+    answers. Signed in to another account, every link is a 404, so this counts only while the API
+    still lists one of the other tracked chats (others: their links)."""
+    statuses = fetch_statuses()
+    if not link or not statuses or link in statuses or not set(others) & set(statuses):
+        return False
+    try:
+        api_request("/v1/sessions/" + link, timeout=5)
+    except urllib.error.HTTPError as err:
+        return err.code == 404  # contract: API-2
+    except Exception:
+        pass
+    return False
+
+
 def archive_path(link):
     return "/v1/code/sessions/cse_" + link[len("session_"):] + "/archive"  # contract: E2E-3
 
@@ -2766,6 +2783,17 @@ def wrap_now(state, expected):
     return wrap_choice(False, expected, waited)
 
 
+def retire_from_app(registry, panes, uuid, why):
+    """You archived or deleted this chat in the app: stop keeping it. The transcript stays."""
+    entry = registry[uuid]
+    log(f"{window_name(entry)} ({uuid[:8]}) was {why}; retiring it")
+    registry[uuid] = dict(uuid=uuid, state="forgotten", cwd=entry.get("cwd"))
+    start_remember(uuid, transcript_path(entry.get("cwd") or SERVED_DIR, uuid), window_name(entry))
+    for window_id, u, _d, _p, _n in panes:
+        if u == uuid:
+            close_window(window_id, why)
+
+
 def tick(state):
     if not tmux_ready():
         log("tmux server is not running; waiting")
@@ -2783,13 +2811,7 @@ def tick(state):
         running = {p["uuid"] for p in procs}
         for uuid in archived_to_retire(registry.values(), statuses, running, time.time(),
                                        LAUNCH_GRACE_SECONDS * 2):
-            entry = registry[uuid]
-            log(f"{window_name(entry)} ({uuid[:8]}) was archived in the app; retiring it")
-            registry[uuid] = dict(uuid=uuid, state="forgotten", cwd=entry.get("cwd"))
-            start_remember(uuid, transcript_path(entry.get("cwd") or SERVED_DIR, uuid), window_name(entry))
-            for window_id, u, _d, _p, _n in panes:
-                if u == uuid:
-                    close_window(window_id, "archived in the app")
+            retire_from_app(registry, panes, uuid, "archived in the app")
     live = {p["uuid"] for p in procs} | windowed_uuids(panes)
     kills = oom_kills()
     oom = kills > state.get("kills", kills)
@@ -2848,6 +2870,11 @@ def tick(state):
             idle_windows[window_id] = (uuid, proc)
         for window_id, (uuid, proc) in idle_windows.items():
             if phone_lost(registry[uuid], proc, time.time()):
+                others = [e.get("link") for u, e in registry.items() if u != uuid and e.get("link")]
+                if ARCHIVE_SYNC and not paused and link_deleted(registry[uuid]["link"], others):
+                    retire_from_app(registry, panes, uuid, "deleted in the app")
+                    save(registry)
+                    return
                 log(f"{window_name(registry[uuid])} has no phone connection; relaunching its window")
                 registry[uuid]["phone_relaunch_at"] = time.time()
                 stop_process(proc)

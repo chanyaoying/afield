@@ -141,7 +141,7 @@ it (see [CONTRACTS.md](../CONTRACTS.md#platforms)). The agents are written by
 3. **Refreshes titles** (only with `phone_titles` on). It refreshes phone titles from `GET /v1/sessions/<link>`, which renames the windows.
    The titles and the archive list are fetched *before* the tick takes the registry lock
    (`prefetch`), so a slow API never holds up CLI commands.
-4. **Archive sync, every 60 s** (only with `archive_sync` on). A *running* session that the app shows as `archived` is retired.
+4. **Archive sync, every 60 s** (only with `archive_sync` on). A *running* session that the app shows as `archived` is retired. So is one that lost its phone link because you deleted it in the app (its link gives a 404); `afield open --revive <id>` brings it back.
 5. **Moves sessions into windows.** This covers an idle (5 s) phone child, a handed-over terminal session, or an old `--bg` job.
    The supervisor stops the process, makes sure the transcript's last `bridge-session` line names
    the existing link, then launches it in a window. The phone keeps the same entry and title.

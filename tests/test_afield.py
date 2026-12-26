@@ -318,6 +318,36 @@ class Retire(unittest.TestCase):
         self.assertEqual(rc.archive_path("session_015ABC"), "/v1/code/sessions/cse_015ABC/archive")
 
 
+class DeletedOnPhone(unittest.TestCase):
+    def deleted(self, statuses, answer, others=("session_B",)):
+        def api(_path, **_kw):
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        with mock.patch.object(rc, "fetch_statuses", return_value=statuses), \
+                mock.patch.object(rc, "api_request", api):
+            return rc.link_deleted("session_A", others)
+
+    LISTED = {"session_B": ("idle", 1)}
+    GONE = rc.urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+
+    def test_gone_link_means_deleted(self):
+        self.assertTrue(self.deleted(self.LISTED, self.GONE))
+
+    def test_link_that_still_answers_is_not_deleted(self):
+        self.assertFalse(self.deleted(self.LISTED, {"session_status": "archived"}))
+
+    def test_other_failures_are_not_a_deletion(self):
+        for err in (rc.urllib.error.HTTPError("u", 401, "no", {}, None),
+                    rc.urllib.error.HTTPError("u", 500, "no", {}, None), OSError("offline")):
+            self.assertFalse(self.deleted(self.LISTED, err))
+
+    def test_another_account_or_an_unreadable_list_is_not_a_deletion(self):
+        self.assertFalse(self.deleted({"session_Z": ("idle", 1)}, self.GONE))
+        self.assertFalse(self.deleted({}, self.GONE))
+        self.assertFalse(self.deleted(None, self.GONE))
+
+
 class ArchivedOnPhone(unittest.TestCase):
     """statuses: {link: (status, updated_at)}."""
 
@@ -602,6 +632,34 @@ class OneCopyPerSession(unittest.TestCase):
         state["untied_at"] = 0
         rc.tick(state)
         self.assertEqual(len(self.restarts()), 1)
+
+    def lose_the_phone_link(self, deleted, sync=True):
+        """One tick with an idle window whose phone link is gone; returns link_deleted's mock."""
+        self.launch(self.registry[self.UUID], False, {})
+        self.registry[self.UUID].update(state="open", link="session_x")
+        self.registry["other"] = dict(uuid="other", state="forgotten", link="session_y")
+        self.procs[0]["link"] = None
+        self.calls.clear()
+        with mock.patch.object(rc, "ARCHIVE_SYNC", sync), mock.patch.object(rc, "start_remember"), \
+                mock.patch.object(rc, "close_window", lambda w, why: self.calls.append(("close", w, why))), \
+                mock.patch.object(rc, "link_deleted", return_value=deleted) as asked:
+            rc.tick({})
+        return asked
+
+    def test_chat_deleted_in_the_app_is_retired_not_restarted(self):
+        self.lose_the_phone_link(True).assert_called_once_with("session_x", ["session_y"])
+        self.assertEqual(self.registry[self.UUID]["state"], "forgotten")
+        self.assertIn(("close", "@9", "deleted in the app"), self.calls)
+        self.assertNotIn(("launch",), self.calls)
+
+    def test_lost_link_of_a_chat_not_deleted_is_relaunched(self):
+        self.lose_the_phone_link(False)
+        self.assertEqual(self.registry[self.UUID]["state"], "open")
+        self.assertIn(("launch",), self.calls)
+
+    def test_with_archive_sync_off_the_api_is_not_asked(self):
+        self.lose_the_phone_link(True, sync=False).assert_not_called()
+        self.assertIn(("launch",), self.calls)
 
     def test_window_mid_reply_stops_when_a_server_copy_takes_the_phone(self):
         state = {}
