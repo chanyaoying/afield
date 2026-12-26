@@ -629,6 +629,13 @@ class TranscriptChecks(unittest.TestCase):
         self.transcript('{"type":"bridge-session","sessionId":"%s","bridgeSessionId":"cse_XYZ"}' % self.uuid)
         self.assertEqual(self.check(c.check_bridge_line)["status"], c.OK)
 
+    def test_only_the_known_optional_bridge_field_is_ignored(self):
+        self.transcript('{"type":"bridge-session","sessionId":"%s","bridgeSessionId":"cse_XYZ",'
+                        '"noHistoryBackfill":true,"brandNew":1}' % self.uuid)
+        r = self.check(c.check_bridge_line)
+        self.assertEqual(r["status"], c.OK)
+        self.assertEqual(r["observed"]["keys"], ["brandNew", "bridgeSessionId", "sessionId", "type"])
+
     def test_bridge_line_naming_another_link_fails(self):
         self.transcript('{"type":"bridge-session","sessionId":"%s","bridgeSessionId":"cse_OTHER"}' % self.uuid)
         r = self.check(c.check_bridge_line)
@@ -669,7 +676,7 @@ class EntrypointCheck(unittest.TestCase):
             return c.check_entrypoints(c.Ctx(rc))
 
     def test_values_from_the_phone_and_the_desktop_app_are_known(self):
-        self.assertEqual(self.check("cli", "sdk-ts", "remote-control", "claude-desktop")["status"], c.OK)
+        self.assertEqual(self.check("cli", "sdk-ts", "remote-control", "claude-desktop", "t3-code")["status"], c.OK)
 
     def test_an_unknown_value_is_reported(self):
         self.assertEqual(self.check("sdk-new")["status"], c.CHANGED)
@@ -764,6 +771,14 @@ class ApiChecks(unittest.TestCase):
             for check in (c.check_api_list, c.check_api_one):
                 r = check(c.Ctx(rc))
                 self.assertEqual((r["status"], r.get("off")), (c.SKIP, True))
+
+    def test_only_the_known_optional_chat_field_is_ignored(self):
+        data = {"title": "t", "session_status": "idle", "delete_disconnects": True, "brand_new": 1}
+        with Patched(api_request=lambda *_a, **_k: data, PHONE_TITLES=True), \
+                mock.patch.object(c, "tracked_live", return_value=[({"link": "session_A"}, {})]):
+            r = c.check_api_one(c.Ctx(rc))
+        self.assertEqual(r["status"], c.OK)
+        self.assertEqual(r["observed"]["keys"], ["brand_new", "session_status", "title"])
 
     def test_good_list(self):
         self.assertEqual(self.check({"data": [self.ITEM], "has_more": False})["status"], c.OK)
