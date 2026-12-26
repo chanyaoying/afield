@@ -509,6 +509,7 @@ def last_bridge_record(path):
 @contract("TRANS-2", "live", "the last bridge-session line is cse_<id> for the phone link session_<id>",
           ["link_record", "keep_link", "last_link_in_transcript"])
 def check_bridge_line(ctx):
+    optional = {"noHistoryBackfill"}  # only on a link that replaced one deleted in the app
     pairs = [(e, r) for e, r in tracked_live(ctx) if r.get("bridgeSessionId")]
     if not pairs:
         return result("TRANS-2", SKIP, ["no tracked session with a phone link is running"])
@@ -529,10 +530,10 @@ def check_bridge_line(ctx):
         if ctx.rc.last_link_in_transcript(path) != want:
             problems.append(f"{e['uuid'][:8]}: last bridge-session line names {record.get('bridgeSessionId')!r}, "
                             f"the running session uses {link!r} (expected {want!r})")
-    return result("TRANS-2", FAIL if problems else OK, problems, {"keys": sorted(keys)})
+    return result("TRANS-2", FAIL if problems else OK, problems, {"keys": sorted(keys - optional)})
 
 
-KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts", "remote-control", "claude-desktop"}
+KNOWN_ENTRYPOINTS = {"cli", "sdk-cli", "sdk-ts", "remote-control", "claude-desktop", "t3-code"}
 
 
 @contract("TRANS-3", "live", "transcripts start with entrypoint/cwd/timestamp; glasses chats are sdk-ts",
@@ -708,6 +709,7 @@ def check_api_list(ctx):
 
 @contract("API-2", "live", "GET /v1/sessions/<link> returns the chat's title", ["fetch_title"])
 def check_api_one(ctx):
+    optional = {"delete_disconnects"}  # not on every chat
     if not getattr(ctx.rc, "PHONE_TITLES", True):
         return turned_off("API-2", "phone_titles")
     pairs = tracked_live(ctx)
@@ -720,7 +722,7 @@ def check_api_one(ctx):
         status, why = api_problem(err)
         return result("API-2", status, [why])
     problems = type_problems(data, {"title": str, "session_status": str})
-    return result("API-2", FAIL if problems else OK, problems, {"keys": sorted(data)})
+    return result("API-2", FAIL if problems else OK, problems, {"keys": sorted(set(data) - optional)})
 
 
 EVEN_INSTANCE_SPEC = {"pid": int, "port": int, "startedAt": (int, float, str)}

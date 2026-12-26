@@ -290,7 +290,9 @@ in the transcript. That `cse_<id>` corresponds to the link `session_<id>` in the
 `keep_link()` appends such a line (`link_record()`) before relaunching, so a moved or reopened
 session keeps its phone entry. This is the only transcript write afield makes. Claude
 Code's own lines also carry `lastSequenceNum` and the account and organization ids; afield
-writes only the three fields above, and resume accepts that.
+writes only the three fields above, and resume accepts that. When a chat was deleted in the app, the
+next start gets a new link, and its lines carry `noHistoryBackfill: true` (the phone doesn't show the
+earlier messages; seen with 2.1.358). afield doesn't read it, and the check ignores it.
 **If it breaks:** moved and reopened sessions appear on the phone as *new* chats, and the old
 entries go stale.
 **Check:** `check_bridge_line`, against every running tracked session in a window (a phone chat
@@ -307,6 +309,7 @@ behaviour end to end.
 - `sdk-ts` (Agent SDK, used by Even Terminal for glasses-started chats)
 - `remote-control` and `claude-desktop` (seen with Claude Code 2.1.346 and later transcripts; not
   glasses chats)
+- `t3-code` (chats started by T3 Code; not glasses chats)
 
 `recent_transcripts()` reads these, and `should_adopt()` adopts only `sdk-ts` chats into windows.
 **If it breaks:** glasses-started chats stay off the terminal and phone.
@@ -392,7 +395,8 @@ nothing else breaks.
 ### API-2
 
 **Assumption:** `GET /v1/sessions/<session_id>` returns the chat with `title` and `session_status`.
-`fetch_title()` renames tmux windows after the phone's titles.
+`fetch_title()` renames tmux windows after the phone's titles. `delete_disconnects` is on some chats
+only; afield doesn't read it, and the check ignores it.
 **If it breaks:** window names stop following the phone.
 **Check:** `check_api_one`.
 
