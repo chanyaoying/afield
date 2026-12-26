@@ -4,6 +4,8 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+## v0.3.7 (2026-12-26)
+
 - Fixed: `afield doctor` no longer reports three harmless differences as changes: the link field
   `noHistoryBackfill` (TRANS-2), the API field `delete_disconnects` (API-1, API-2) and chats started by
   T3 Code (TRANS-3).
