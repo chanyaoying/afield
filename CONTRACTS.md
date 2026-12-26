@@ -396,8 +396,10 @@ nothing else breaks.
 
 **Assumption:** `GET /v1/sessions/<session_id>` returns the chat with `title` and `session_status`.
 `fetch_title()` renames tmux windows after the phone's titles. `delete_disconnects` is on some chats
-only; afield doesn't read it, and the check ignores it.
-**If it breaks:** window names stop following the phone.
+only; afield doesn't read it, and the checks ignore it.
+A chat you deleted in the app answers 404, while an archived one still answers (seen 2026-12-26).
+`link_deleted()` uses that to retire a deleted chat instead of restarting it under a new link.
+**If it breaks:** window names stop following the phone, and deleted chats come back.
 **Check:** `check_api_one`.
 
 ## Even Terminal (glasses; optional)

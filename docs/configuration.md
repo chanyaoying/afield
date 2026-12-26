@@ -23,7 +23,7 @@ shown by `afield status`.
 | `memory_max_gb` | `8` | hard memory cap for all sessions together (`afield.slice`; soft limit at 75%) |
 | `defer_above_gb` | `5` | no more reopens once the sessions use this much |
 | `idle_seconds` | `5` | idle this long before a session is moved, adopted or relaunched |
-| `archive_sync` | `false` | archiving a chat in the app retires it here |
+| `archive_sync` | `false` | archiving or deleting a chat in the app retires it here |
 | `phone_titles` | `false` | name windows after the chat's title in the app |
 | `retire_archives` | `false` | `afield retire` also archives the chat in the app (see [At your own risk](#at-your-own-risk)) |
 | `retire_saves_memory` | `true` | retiring a chat writes a short note on it into Claude Code's memory (see [below](#notes-on-retired-chats)) |

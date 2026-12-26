@@ -5,8 +5,10 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 ## Unreleased
 
 - Fixed: `afield doctor` no longer reports three harmless differences as changes: the link field
-  `noHistoryBackfill` (TRANS-2), the API field `delete_disconnects` (API-2) and chats started by
+  `noHistoryBackfill` (TRANS-2), the API field `delete_disconnects` (API-1, API-2) and chats started by
   T3 Code (TRANS-3).
+- Fixed: a chat deleted in the app came back as a new one ("Chat on <machine>"). With `archive_sync`
+  on, afield now retires it, as it does for an archived chat. Its transcript stays.
 
 ## v0.3.6 (2026-12-20)
 

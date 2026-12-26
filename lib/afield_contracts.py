@@ -684,6 +684,7 @@ def api_problem(err):
 @contract("API-1", "live", "GET /v1/sessions lists phone chats with id, session_status, updated_at, title",
           ["fetch_statuses", "archived_to_retire"])
 def check_api_list(ctx):
+    optional = {"delete_disconnects"}  # not on every chat
     if not getattr(ctx.rc, "ARCHIVE_SYNC", True):
         return turned_off("API-1", "archive_sync")
     try:
@@ -704,10 +705,10 @@ def check_api_list(ctx):
     unknown = sorted(statuses - KNOWN_API_STATUSES)
     detail = problems + [f"new session_status value {v!r} (archive sync looks for 'archived')" for v in unknown]
     return result("API-1", FAIL if problems else CHANGED if unknown else OK, detail,
-                  {"top": sorted(data), "item": sorted(keys or ())})
+                  {"top": sorted(data), "item": sorted((keys or set()) - optional)})
 
 
-@contract("API-2", "live", "GET /v1/sessions/<link> returns the chat's title", ["fetch_title"])
+@contract("API-2", "live", "GET /v1/sessions/<link> returns the chat's title", ["fetch_title", "link_deleted"])
 def check_api_one(ctx):
     optional = {"delete_disconnects"}  # not on every chat
     if not getattr(ctx.rc, "PHONE_TITLES", True):
