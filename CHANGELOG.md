@@ -4,6 +4,9 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Fixed: `afield doctor` reported a change when a chat had other API fields than the last one it looked
+  at (API-2). It now checks only the fields afield reads.
+
 ## v0.3.7 (2026-12-26)
 
 - Fixed: `afield doctor` no longer reports three harmless differences as changes: the link field

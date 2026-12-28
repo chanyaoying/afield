@@ -31,33 +31,6 @@
     "last_id"
    ]
   },
-  "API-2": {
-   "keys": [
-    "active_mount_paths",
-    "configured_model",
-    "connection_status",
-    "created_at",
-    "environment_id",
-    "environment_kind",
-    "external_metadata",
-    "foreground_active",
-    "github_access",
-    "id",
-    "metadata",
-    "origin",
-    "permission_mode",
-    "post_turn_summary",
-    "session_context",
-    "session_status",
-    "session_url",
-    "status_bucket",
-    "tags",
-    "title",
-    "type",
-    "unread",
-    "updated_at"
-   ]
-  },
   "AUTH-1": {
    "keys": [
     "analyticsDisabled",

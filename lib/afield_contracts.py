@@ -710,7 +710,7 @@ def check_api_list(ctx):
 
 @contract("API-2", "live", "GET /v1/sessions/<link> returns the chat's title", ["fetch_title", "link_deleted"])
 def check_api_one(ctx):
-    optional = {"delete_disconnects"}  # not on every chat
+    # The other fields differ from chat to chat, so only the ones afield reads are looked at.
     if not getattr(ctx.rc, "PHONE_TITLES", True):
         return turned_off("API-2", "phone_titles")
     pairs = tracked_live(ctx)
@@ -723,7 +723,7 @@ def check_api_one(ctx):
         status, why = api_problem(err)
         return result("API-2", status, [why])
     problems = type_problems(data, {"title": str, "session_status": str})
-    return result("API-2", FAIL if problems else OK, problems, {"keys": sorted(set(data) - optional)})
+    return result("API-2", FAIL if problems else OK, problems)
 
 
 EVEN_INSTANCE_SPEC = {"pid": int, "port": int, "startedAt": (int, float, str)}

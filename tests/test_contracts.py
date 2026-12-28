@@ -592,13 +592,20 @@ class ApiChecks(unittest.TestCase):
                 r = check(c.Ctx(rc))
                 self.assertEqual((r["status"], r.get("off")), (c.SKIP, True))
 
-    def test_only_the_known_optional_chat_field_is_ignored(self):
-        data = {"title": "t", "session_status": "idle", "delete_disconnects": True, "brand_new": 1}
+    def one_chat(self, data):
         with Patched(api_request=lambda *_a, **_k: data, PHONE_TITLES=True), \
                 mock.patch.object(c, "tracked_live", return_value=[({"link": "session_A"}, {})]):
-            r = c.check_api_one(c.Ctx(rc))
-        self.assertEqual(r["status"], c.OK)
-        self.assertEqual(r["observed"]["keys"], ["brand_new", "session_status", "title"])
+            return c.check_api_one(c.Ctx(rc))
+
+    def test_other_fields_of_a_chat_do_not_matter(self):
+        r = self.one_chat({"title": "t", "session_status": "idle", "brand_new": 1})
+        self.assertEqual((r["status"], r.get("observed")), (c.OK, None))
+
+    def test_a_chat_without_the_fields_afield_reads_fails(self):
+        for gone in ("title", "session_status"):
+            data = {"title": "t", "session_status": "idle"}
+            del data[gone]
+            self.assertEqual(self.one_chat(data)["status"], c.FAIL)
 
     def test_good_list(self):
         self.assertEqual(self.check({"data": [self.ITEM], "has_more": False})["status"], c.OK)
