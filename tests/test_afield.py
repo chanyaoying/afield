@@ -113,7 +113,7 @@ class LaunchCommand(unittest.TestCase):
     def test_wrapped_so_the_glasses_can_join(self):
         self.assertEqual(
             rc.launch_command("abc-uuid", wrapped=True),
-            ["even-terminal", "claude", "--resume", "abc-uuid", "--remote-control"],
+            ["node", rc.EVEN_WRAPPER, "claude", "--resume", "abc-uuid", "--remote-control"],
         )
 
     def test_plain_when_even_terminal_is_unavailable(self):
@@ -128,12 +128,29 @@ class LaunchCommand(unittest.TestCase):
     def test_new_session_gets_its_id_and_phone_title(self):
         self.assertEqual(
             rc.launch_command("abc-uuid", wrapped=True, new=True, title="Groceries"),
-            ["even-terminal", "claude", "--session-id", "abc-uuid", "--remote-control", "Groceries"],
+            ["node", rc.EVEN_WRAPPER, "claude", "--session-id", "abc-uuid", "--remote-control", "Groceries"],
         )
 
     def test_new_session_without_a_title(self):
         self.assertEqual(rc.launch_command("abc-uuid", wrapped=False, new=True),
                          ["claude", "--session-id", "abc-uuid", "--remote-control"])
+
+
+class EvenInstance(unittest.TestCase):
+    def test_the_running_server_is_found_by_its_port(self):
+        home = tempfile.mkdtemp()
+        os.makedirs(f"{home}/.even-terminal/services")
+        def put(name, **record):
+            with open(f"{home}/.even-terminal/services/{name}.json", "w") as fh:
+                json.dump(record, fh)
+        put("dead", pid=2 ** 22 + 1, url=f"http://127.0.0.1:{rc.EVEN_PORT}", startedAt=1)
+        put("other", pid=os.getpid(), url="http://127.0.0.1:9", startedAt=2)
+        put("odd", pid=os.getpid(), url=5)
+        with mock.patch.object(rc, "HOME", home):
+            self.assertIsNone(rc.even_instance())
+            self.assertFalse(rc.even_up())  # listening but not registered: a wrapper would find nothing
+            put("ours", pid=os.getpid(), url=f"http://127.0.0.1:{rc.EVEN_PORT}", startedAt=7)
+            self.assertEqual(rc.even_instance(), f"{os.getpid()}:7")
 
 
 class LinkRecord(unittest.TestCase):
@@ -1473,12 +1490,11 @@ class GlassesList(unittest.TestCase):
         self.assertIsNone(rc.glasses_list_request("/api/info"))
 
     def test_only_authenticated_api_routes_are_passed_on(self):
-        # Even trusts 127.0.0.1 for its hook endpoint and its wrapper WebSocket; through the proxy
-        # every request comes from 127.0.0.1, so those must never be forwarded.
-        for path in ("/api/sessions?provider=claude", "/api/events", "/api/prompt", "/api/sessions/a/history"):
+        # /api/providers/<agent>/terminal gives out the token of the channel that types into terminals.
+        for path in ("/api/sessions?provider=claude", "/api/events", "/api/prompt", "/api/providers", "/api/sessions/a/history"):
             self.assertTrue(rc.glasses_may_forward(path, {}), path)
-        for path in ("/api/claude-sync/hook", "/API/Claude-Sync/hook", "/api/claude%2Dsync/hook",
-                     "//api/claude-sync/hook", "/api/claude-sync/hook/", "/", "/claude-sync", "/api/../x"):
+        for path in ("/api/providers/claude/terminal", "/API/Providers/codex/Terminal", "/api/providers/claude/%74erminal",
+                     "/api/providers/claude/terminal/", "/api/providers/claude/terminal?x=1", "//api/info", "/", "/health", "/api/../x"):
             self.assertFalse(rc.glasses_may_forward(path, {}), path)
         self.assertFalse(rc.glasses_may_forward("/api/events", {"Upgrade": "websocket"}))
 
@@ -2099,7 +2115,7 @@ class SetupPlan(unittest.TestCase):
         self.assertEqual(by_id(plan_for("macos", even="install"))["even"]["state"], "unsupported")
 
     def test_even_flags_on_linux(self):
-        self.assertEqual(by_id(plan_for(even="install", facts=dict(even_version="0.10.5")))["install"]["args"], ["--with-even"])
+        self.assertEqual(by_id(plan_for(even="install", facts=dict(even_version="0.20.2")))["install"]["args"], ["--with-even"])
         self.assertEqual(by_id(plan_for(even="remove"))["install"]["args"], ["--without-even"])
 
     def test_everything_already_done(self):
@@ -2134,10 +2150,10 @@ class SetupPlan(unittest.TestCase):
         self.assertEqual(fedora["check-tmux"], "sudo dnf install tmux")
 
     def test_even_needs_the_right_version_only_when_asked(self):
-        self.assertEqual(rc.setup_missing(plan_for(facts=dict(even_version="0.20.1"))), [])
-        miss = rc.setup_missing(plan_for(even="install", facts=dict(even_version="0.20.1")))
+        self.assertEqual(rc.setup_missing(plan_for(facts=dict(even_version="0.10.5"))), [])
+        miss = rc.setup_missing(plan_for(even="install", facts=dict(even_version="0.10.4")))
         self.assertEqual([s["id"] for s in miss], ["check-even-terminal"])
-        self.assertIn("even-terminal@0.10.5", miss[0]["fix"])
+        self.assertIn("--allow-scripts=node-pty @evenrealities/even-terminal@0.20.2", miss[0]["fix"])
 
     def test_folder_trust_is_read_for_the_chosen_folder(self):
         # a real folder: macOS rewrites paths like /home (an automount point) when they are resolved
@@ -2260,7 +2276,7 @@ class SetupRun(unittest.TestCase):
         self.assertEqual((code, runs), (2, []))
 
     def test_even_flag_reaches_install_on_linux(self):
-        _, _, runs, _ = self.go(["--yes", "--with-even"], facts=dict(even_version="0.10.5"))
+        _, _, runs, _ = self.go(["--yes", "--with-even"], facts=dict(even_version="0.20.2"))
         self.assertIn(["/r/afield/install.sh", "--with-even"], runs)
 
     def test_a_failed_step_stops_the_rest(self):
@@ -2284,7 +2300,7 @@ class SetupRun(unittest.TestCase):
         self.assertEqual(len(asked), 3)  # folder, glasses, go ahead
 
     def test_interactive_accepting_runs(self):
-        code, out, runs, asked = self.go([], tty=True, answers=["/srv/c", "y", "y"], facts=dict(even_version="0.10.5"))
+        code, out, runs, asked = self.go([], tty=True, answers=["/srv/c", "y", "y"], facts=dict(even_version="0.20.2"))
         self.assertIn(["/r/afield/install.sh", "--with-even"], runs)
 
     def test_macos_asks_about_remote_control_after_install(self):

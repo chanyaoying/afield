@@ -46,13 +46,13 @@ addpath "$(npm prefix -g 2>/dev/null)/bin"  # after the loop: npm itself may liv
 command -v claude >/dev/null || { echo "claude is not on PATH ($PATH); install Claude Code first. Nothing changed." >&2; exit 1; }
 if [ $EVEN = install ] || { [ $EVEN = keep ] && [ -L $UNITS/even-terminal.service ]; }; then
   command -v even-terminal >/dev/null || { echo "even-terminal is not on PATH ($PATH); install it or use --without-even. Nothing changed." >&2; exit 1; }
-  # Even Terminal 0.20 redesigned how wrapped terminals attach and how sessions are listed;
-  # afield's glasses support is built on 0.10.x (contracts EVEN-1 to EVEN-5).
+  # Even Terminal 0.20 redesigned how wrapped terminals attach; afield's glasses support is built on it
+  # (contracts EVEN-1 to EVEN-6).
   even_version=$(even-terminal --version 2>/dev/null | head -1)
   case "$even_version" in
-    0.10.*) ;;
-    *) echo "even-terminal $even_version is not supported yet; afield's glasses support needs 0.10.x." >&2
-       echo "Install that version (npm install -g @evenrealities/even-terminal@0.10.5) or use --without-even. Nothing changed." >&2
+    0.20.*) ;;
+    *) echo "even-terminal $even_version is not supported; afield's glasses support needs 0.20.x." >&2
+       echo "Install that version (npm install -g --allow-scripts=node-pty @evenrealities/even-terminal@0.20.2) or use --without-even. Nothing changed." >&2
        exit 1 ;;
   esac
 fi

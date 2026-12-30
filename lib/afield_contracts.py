@@ -27,6 +27,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import time
 import urllib.error
@@ -370,8 +371,8 @@ def even_missing(cid, ctx):
     return result(cid, SKIP, ["even-terminal is not installed"])
 
 
-EVEN_SUPPORTED = "0.10."  # the Even Terminal series afield is built on
-EVEN_FLAGS = {"log-file", "log-level", "claude-allowed-tools", "port"}
+EVEN_SUPPORTED = "0.20."  # the Even Terminal series afield is built on
+EVEN_FLAGS = {"log-file", "log-level", "port"}
 
 
 @contract("EVEN-1", "static", "even-terminal takes the flags its unit uses and has `even-terminal claude`",
@@ -382,13 +383,40 @@ def check_even_flags(ctx):
     text = ctx.help(program=ctx.even)
     flags = help_flags(text)
     problems = [f"`even-terminal --help` no longer lists --{f}" for f in sorted(EVEN_FLAGS - flags)]
-    if not re.search(r"even-terminal claude\b", text):
+    if not re.search(r"^\s+claude\b", text, re.M):
         problems.append("`even-terminal --help` no longer lists the `claude` command")
     version = versions(ctx.rc).get("even-terminal")
-    if problems and version and not str(version).startswith(EVEN_SUPPORTED):
-        problems.append(f"even-terminal {version} is not supported yet (afield needs {EVEN_SUPPORTED}x); roll back: "
-                        "npm install -g @evenrealities/even-terminal@0.10.5, then restart even-terminal.service")
+    if version and not str(version).startswith(EVEN_SUPPORTED):
+        problems.append(f"even-terminal {version} is not supported (afield needs {EVEN_SUPPORTED}x): "
+                        f"{ctx.rc.EVEN_NPM}, then restart even-terminal.service")
+    pkg = even_package_dir(ctx.even)
+    if pkg and ctx.rc.ON_LINUX and not even_pty(pkg):
+        problems.append(f"node-pty was not built, so no session can attach; reinstall: {ctx.rc.EVEN_NPM}")
     return result("EVEN-1", FAIL if problems else OK, problems, {"flags": sorted(flags)})
+
+
+def even_pty(pkg):
+    """The compiled terminal part Even's wrapper needs on Linux (npm 12 skips building it unless allowed)."""
+    for base in (pkg, os.path.dirname(os.path.dirname(pkg))):  # its own node_modules, or beside it
+        for name in ("node_modules/node-pty", "node-pty"):
+            if glob.glob(os.path.join(base, name, "build", "Release", "pty.node")):
+                return True
+    return False
+
+
+EVEN_HOOK_NAMES = ["_claude-hook", "EVEN_TERMINAL_CLAUDE_HOOK", "EVEN_TERMINAL_CLAUDE_TOKEN", "process.argv[1]",
+                   "last_assistant_message"]
+
+
+@contract("EVEN-6", "static", "Even's wrapper runs `<argv[1]> _claude-hook` for Claude's hooks, with its address in the environment",
+          ["launch_command"])
+def check_even_hook(ctx):
+    if not ctx.even:
+        return even_missing("EVEN-6", ctx)
+    found = scan_file(os.path.realpath(ctx.even), EVEN_HOOK_NAMES)
+    missing = [n for n in EVEN_HOOK_NAMES if n not in found]
+    return result("EVEN-6", FAIL if missing else OK, [f"Even's program no longer mentions {n}" for n in missing],
+                  {"found": sorted(found)})
 
 
 @contract("EVEN-2", "static", "Even's wrapper reads EVEN_TERMINAL_PORT", ["launch"])
@@ -746,13 +774,13 @@ def check_api_one(ctx):
     return result("API-2", FAIL if problems else OK, problems)
 
 
-EVEN_INSTANCE_SPEC = {"pid": int, "port": int, "startedAt": (int, float, str)}
+EVEN_INSTANCE_SPEC = {"pid": int, "url": str, "startedAt": (int, float, str), "providers": list}
 
 
-EVEN_PROXY_NAMES = ["EVEN_HOST_MODE", "EVEN_HOST_INTERFACE", "/api/claude-sync/hook"]
+EVEN_PROXY_NAMES = ["EVEN_HOST_MODE", "EVEN_HOST_INTERFACE", "/providers/:provider/terminal"]
 
 
-@contract("EVEN-4", "static", "Even reads EVEN_HOST_MODE/EVEN_HOST_INTERFACE and its trusted hook is /api/claude-sync/hook",
+@contract("EVEN-4", "static", "Even reads EVEN_HOST_MODE/EVEN_HOST_INTERFACE and wrappers attach at /providers/<agent>/terminal",
           ["even-terminal.service", "even_network", "glasses_may_forward"], critical=False)
 def check_even_host_env(ctx):
     pkg = even_package_dir(ctx.even)
@@ -780,12 +808,12 @@ def check_even_sessions(ctx):
     if not rc.even_up():
         return result("EVEN-5", SKIP, [f"nothing listens on port {rc.EVEN_PORT}"])
     try:
-        with open(os.path.join(rc.HOME, ".even-terminal", "config.json")) as fh:
-            token = json.load(fh).get("token")
-    except (OSError, ValueError, AttributeError):
+        with open(os.path.join(rc.HOME, ".even-terminal", "token")) as fh:
+            token = fh.read().strip()
+    except OSError:
         token = None
     if not token:
-        return result("EVEN-5", SKIP, ["no token in ~/.even-terminal/config.json"])
+        return result("EVEN-5", SKIP, ["no token in ~/.even-terminal/token"])
     import http.client
     try:
         conn = http.client.HTTPConnection("127.0.0.1", rc.EVEN_PORT, timeout=20)
@@ -810,13 +838,21 @@ def check_even_sessions(ctx):
     return result("EVEN-5", FAIL if problems else OK, sorted(set(problems)), {"keys": sorted(keys)})
 
 
-@contract("EVEN-3", "live", "a running Even server writes ~/.even-terminal/instances/*.json with pid, port, startedAt",
+def even_listens(rc):
+    try:
+        with socket.create_connection(("127.0.0.1", rc.EVEN_PORT), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+@contract("EVEN-3", "live", "a running Even server writes ~/.even-terminal/services/*.json with pid, url, startedAt",
           ["even_instance"])
 def check_even_instance(ctx):
     rc = ctx.rc
-    if not rc.even_up():
+    if not even_listens(rc):
         return result("EVEN-3", SKIP, [f"nothing listens on port {rc.EVEN_PORT}"])
-    paths = glob.glob(os.path.join(rc.HOME, ".even-terminal", "instances", "*.json"))
+    paths = glob.glob(os.path.join(rc.HOME, ".even-terminal", "services", "*.json"))
     problems, keys = [], set()
     for path in paths:
         try:
@@ -825,10 +861,10 @@ def check_even_instance(ctx):
         except (OSError, ValueError):
             continue
         keys |= set(record)
-        if record.get("port") == rc.EVEN_PORT:
+        if str(record.get("url", "")).endswith(f":{rc.EVEN_PORT}"):
             problems += type_problems(record, EVEN_INSTANCE_SPEC, os.path.basename(path) + ": ")
     if rc.even_instance() is None:
-        problems.append(f"Even listens on {rc.EVEN_PORT}, but no instance file names a live pid on that port")
+        problems.append(f"Even listens on {rc.EVEN_PORT}, but no service file names a live pid on that port")
     return result("EVEN-3", FAIL if problems else OK, problems, {"keys": sorted(keys)})
 
 

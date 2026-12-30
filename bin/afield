@@ -48,7 +48,7 @@
 Every session in ~/afield runs as one interactive Claude in its own window of tmux server
 `-L afield`, session `rc` (afield-tmux.service), started as
 
-    even-terminal claude --resume <uuid> --remote-control
+    node lib/even_wrapper.mjs claude --resume <uuid> --remote-control   (even-terminal claude …)
 
 so the same process serves the terminal (the window), the phone (Remote Control) and the
 Even G2 glasses (Even Terminal's wrapper registers it, and the glasses' prompts are typed into
@@ -331,6 +331,7 @@ RETRY_SECONDS = 60
 MAX_ATTEMPTS = 3
 LAUNCH_GRACE_SECONDS = 60  # a session that dies this soon after launch failed; it was not closed
 TRUST_CHECK_SECONDS = 120  # windows younger than this are checked for the folder trust prompt
+EVEN_WRAPPER = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "lib", "even_wrapper.mjs")
 EVEN_UNIT = "even-terminal.service"  # optional: without it sessions run without the glasses
 EVEN_WAIT_SECONDS = 90  # at boot, wait this long for an installed Even Terminal before starting without it
 # How long a session must be idle before it is moved, adopted or relaunched. Glasses turns
@@ -394,7 +395,7 @@ def launch_command(uuid, wrapped, new=False, title=None):
         command = ["claude", "--session-id", uuid, "--remote-control"] + ([title] if title else [])  # contract: CLI-1, E2E-1
     else:
         command = ["claude", "--resume", uuid, "--remote-control"]  # contract: CLI-1, E2E-2
-    return ["even-terminal"] + command if wrapped else command  # contract: EVEN-1
+    return ["node", EVEN_WRAPPER] + command if wrapped else command  # contract: EVEN-1, EVEN-6
 
 
 def link_record(bridge_session_id, uuid):
@@ -888,13 +889,18 @@ def unit_property(unit, prop):
 
 def even_instance():
     """Identity of the running Even Terminal server on EVEN_PORT, or None."""
-    for path in glob.glob(f"{HOME}/.even-terminal/instances/*.json"):  # contract: EVEN-3
+    import urllib.parse
+    for path in glob.glob(f"{HOME}/.even-terminal/services/*.json"):  # contract: EVEN-3
         try:
             with open(path) as fh:
                 data = json.load(fh)
         except (OSError, ValueError):
             continue
-        if data.get("port") == EVEN_PORT and pid_is_current(data.get("pid"), None):
+        try:
+            port = urllib.parse.urlsplit(data["url"]).port
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if port == EVEN_PORT and pid_is_current(data.get("pid"), None):
             return f"{data['pid']}:{data.get('startedAt')}"
     return None
 
@@ -1136,7 +1142,8 @@ Exit status: 0 done (or the plan is fine, with --dry-run/--json); 1 a step faile
 3 a prerequisite is missing (nothing changed); 4 installed, steps for you remain; 5 you declined."""
 SETUP_OK, SETUP_FAILED, SETUP_USAGE_ERROR, SETUP_MISSING, SETUP_HUMAN, SETUP_DECLINED = 0, 1, 2, 3, 4, 5
 SETUP_SAFE_DIR = "~/afield-chats"
-EVEN_NPM = "npm install -g @evenrealities/even-terminal@0.10.5"
+# npm 12 runs no install scripts unless told to, and node-pty has no ready-made Linux build.
+EVEN_NPM = "npm install -g --allow-scripts=node-pty @evenrealities/even-terminal@0.20.2"
 CLAUDE_NPM = "npm install -g @anthropic-ai/claude-code"
 MAC_BREW = "brew install tmux node python@3.12"
 
@@ -1224,7 +1231,7 @@ def setup_prerequisites(platform, answers, facts):
     ]
     if answers.get("even") == "install" and not mac:
         version = facts.get("even_version") or ""
-        rows.append(("even-terminal", "Even Terminal 0.10.x is installed", version.startswith("0.10."), EVEN_NPM))
+        rows.append(("even-terminal", "Even Terminal 0.20.x is installed", version.startswith("0.20."), EVEN_NPM))
     return rows
 
 
@@ -1686,6 +1693,10 @@ def oom_kills():
 
 
 def even_up():
+    """Even answers and has registered itself: it listens a moment earlier, and a wrapper started in
+    between finds no server and exits."""
+    if even_instance() is None:
+        return False
     try:
         with socket.create_connection(("127.0.0.1", EVEN_PORT), timeout=1):
             return True
@@ -2065,9 +2076,9 @@ def fetch_title(link):
 # It passes their requests on, except that the list holds only the sessions afield keeps open,
 # under their phone titles.  contract: EVEN-4, EVEN-5
 #
-# Even trusts 127.0.0.1 for two things: its hook endpoint (no token at all) and the WebSocket its
-# wrappers connect to. Through the proxy every request comes from 127.0.0.1, so only /api routes
-# are passed on, never claude-sync and never an Upgrade. Every other route checks Even's token.
+# Only /api routes are passed on, which all check Even's token, and never an Upgrade. Not passed on:
+# /api/providers/<agent>/terminal, which gives a wrapper the address and token of the channel that
+# types into terminals. Only programs on this machine need it.
 
 GLASSES_FETCH = 50  # sessions asked of Even, so afield's are among them however many others exist
 HOP_HEADERS = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "te",
@@ -2098,12 +2109,12 @@ def glasses_sessions(upstream, registry, limit):
 
 
 def glasses_may_forward(path, headers):
-    """Only token-checked /api routes; never Even's loopback-trusted hook or wrapper WebSocket."""
+    """Only token-checked /api routes; never the one that opens a wrapper's channel, nor an Upgrade."""
     import urllib.parse
     if any(k.lower() == "upgrade" for k in headers):
         return False
     route = urllib.parse.unquote(urllib.parse.urlsplit(path).path).lower()
-    if not route.startswith("/api/") or "//" in route or "/.." in route or "claude-sync" in route:
+    if not route.startswith("/api/") or "//" in route or "/.." in route or route.rstrip("/").endswith("/terminal"):
         return False
     return True
 

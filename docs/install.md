@@ -23,21 +23,22 @@ See [Commands](commands.md#guided-install).
 | Python 3.10 or newer | afield is one stdlib-only Python file | `python3 --version` |
 | Claude Code, signed in | it runs the chats | `claude auth status` |
 | a Claude plan with Remote Control | the phone link ([Remote Control docs](https://code.claude.com/docs/en/remote-control)) | start `claude --remote-control` once |
-| Even Terminal 0.10.x (optional) | only for the Even G2 glasses | `even-terminal --version` |
+| Even Terminal 0.20.x (optional) | only for the Even G2 glasses | `even-terminal --version` |
 
-If you use the glasses, install Even Terminal 0.10.5 first and pair the glasses by following its
+If you use the glasses, install Even Terminal 0.20.2 first and pair the glasses by following its
 instructions:
 
 ```sh
-npm install -g @evenrealities/even-terminal@0.10.5
+npm install -g --allow-scripts=node-pty @evenrealities/even-terminal@0.20.2
 ```
 
 Know before you add the glasses: their service starts Even Terminal with Bash, Edit and Write
 pre-approved, so a prompt from the glasses can run commands and change files without asking. See
 [SECURITY.md](../SECURITY.md).
 
-afield's glasses support works with Even Terminal 0.10.x. Version 0.20 changed how it connects
-to Claude, so it isn't supported yet, and `install.sh --with-even` stops if it finds it.
+`--allow-scripts=node-pty` matters: npm 12 skips install scripts, and without that part no chat can
+attach. afield's glasses support works with Even Terminal 0.20.x; `install.sh --with-even` stops if it
+finds another version.
 
 `install.sh` checks most of these itself and stops before changing anything if one is missing.
 
@@ -121,9 +122,10 @@ git pull
 ./install.sh
 ```
 
-Don't update Even Terminal past 0.10.x yet. If it was updated, roll it back with
-`npm install -g @evenrealities/even-terminal@0.10.5` and restart it from outside afield
-(`systemd-run --user systemctl --user restart even-terminal.service`).
+Coming from Even Terminal 0.10: update both together, from outside afield, because it restarts every
+chat. `git pull`, `npm install -g --allow-scripts=node-pty @evenrealities/even-terminal@0.20.2`, then
+`systemd-run --user systemctl --user restart afield.target`. The glasses stay paired; Even keeps your
+old settings in `~/.even-terminal/config.json.v1.bak`. Stay on 0.20.x until afield supports a newer one.
 
 ## Installing or removing the glasses later
 

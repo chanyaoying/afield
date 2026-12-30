@@ -104,9 +104,9 @@ phone's title never shows. With `glasses_only_afield` on, `install.sh` keeps Eve
 (`EVEN_HOST_MODE=interface`, `lo`) and starts `afield-even-proxy.service` on the address Even used
 to take (from `network` in `~/.even-terminal/config.json`; tailscale, lan or interface). The proxy
 passes the glasses' requests on and rewrites only `GET /api/sessions`: the sessions afield keeps
-open, under their phone titles. Even trusts 127.0.0.1 for its hook endpoint and its wrappers'
-WebSocket, so the proxy passes on only token-checked `/api/` routes, never `claude-sync` and never
-an Upgrade. Contracts EVEN-4 and EVEN-5 cover what it relies on.
+open, under their phone titles. The proxy passes on only
+token-checked `/api/` routes, never an Upgrade, and never `/api/providers/<agent>/terminal`, which
+gives out the token of the channel that types into terminals. Contracts EVEN-4 and EVEN-5 cover what it relies on.
 
 ## Alerts
 

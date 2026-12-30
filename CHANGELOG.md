@@ -4,6 +4,12 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
 
 ## Unreleased
 
+- Changed: the glasses now need Even Terminal 0.20.x (it was 0.10.x). A long, busy chat no longer
+  freezes them: 0.10 read the whole chat again on every change. See [Updating](docs/install.md#updating).
+- Fixed: with Even Terminal 0.20, a reply could reach the glasses only at the start of the next turn.
+  afield's own wrapper (`lib/even_wrapper.mjs`) reports a turn's end once Claude Code has saved it, and
+  answers Claude's hooks about five times faster than Even's.
+
 - Fixed: `afield doctor` no longer reports the transcript entrypoint values `remote-control` and
   `claude-desktop` as a change (TRANS-3). Neither is a glasses chat.
 

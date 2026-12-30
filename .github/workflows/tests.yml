@@ -20,6 +20,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python3 -I tests/test_afield.py
       - run: python3 -I tests/test_contracts.py
+      - run: node --test tests/even_wrapper.test.mjs
       - run: bash -n install.sh && bash -n uninstall.sh && bash -n install-macos.sh && bash -n uninstall-macos.sh
 
   unit-macos:
@@ -46,13 +47,13 @@ jobs:
           node-version: "22"
       - run: npm install -g @anthropic-ai/claude-code
       # The Even Terminal version afield supports; the newest one is checked by the job below.
-      - run: npm install -g @evenrealities/even-terminal@0.10.5 || echo "even-terminal unavailable; its checks skip"
+      - run: npm install -g --allow-scripts=node-pty @evenrealities/even-terminal@0.20.2 || echo "even-terminal unavailable; its checks skip"
       - run: claude --version
       - run: python3 -I bin/afield doctor --candidate "$(command -v claude)"
 
   contracts-latest-even-terminal:
     # Reports whether the newest Even Terminal still matches what afield relies on. A mismatch is a
-    # warning, not a failure: afield supports 0.10.x, and install.sh refuses other versions (see
+    # warning, not a failure: afield supports 0.20.x, and install.sh refuses other versions (see
     # CONTRACTS.md EVEN-1). The Claude Code checks fail the run in contracts-latest-claude-code.
     runs-on: ubuntu-latest
     steps:
@@ -60,7 +61,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - run: npm install -g @anthropic-ai/claude-code @evenrealities/even-terminal
+      - run: npm install -g --allow-scripts=node-pty @anthropic-ai/claude-code @evenrealities/even-terminal
       - run: even-terminal --version
       - run: |
           python3 -I bin/afield doctor --candidate "$(command -v claude)" ||

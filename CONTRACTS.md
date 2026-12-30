@@ -122,6 +122,7 @@ The unit tests enforce all of these except the fake.
 | SCREEN-1 | static | the TUI still shows the text afield matches on screen |
 | SCREEN-2 | static | the auto mode setup pop-up's text and option order (afield answers "Don't show again") |
 | EVEN-1 | static | `even-terminal` takes its unit's flags and has `even-terminal claude` |
+| EVEN-6 | static | Even's wrapper runs `<argv[1]> _claude-hook` for Claude's hooks |
 | EVEN-2 | static | Even's wrapper reads `EVEN_TERMINAL_PORT` |
 | SESS-1 | live | session files have the fields and types afield reads |
 | SESS-2 | live | `procStart` equals the process start time in `/proc/<pid>/stat` |
@@ -426,16 +427,14 @@ A chat you deleted in the app answers 404, while an archived one still answers (
 
 ### EVEN-1
 
-**Assumption:** `even-terminal --help` lists `--log-file`, `--log-level`, `--claude-allowed-tools`
-and `--port`, plus the `even-terminal claude` command. `even-terminal.service` uses the flags;
-`launch_command()` wraps sessions as `even-terminal claude --resume <uuid> --remote-control`.
+**Assumption:** `even-terminal --help` lists `--log-file`, `--log-level` and `--port`, plus the
+`claude` command. `even-terminal.service` uses the flags; `launch_command()` wraps sessions as
+`even-terminal claude --resume <uuid> --remote-control`, started through `lib/even_wrapper.mjs`. What
+glasses-started sessions may do is the saved setting `claude.allowedTools`. On Linux, `node-pty` was compiled.
 **If it breaks:** the Even unit fails, or wrapped sessions exit at once. After 3 failed attempts a
 session starts unwrapped.
-**Supported versions:** 0.10.x. Even Terminal 0.20 (2026-12) redesigned wrapped terminals (a service
-registry in `~/.even-terminal/services/` instead of instance files, no `claude-sync` hook, Claude
-settings saved with `even-terminal config claude.*` instead of flags), so on 0.20 this check fails
-and names the version. `install.sh` refuses to install the glasses part with an unsupported
-version.
+**Supported versions:** 0.20.x (0.10.x until 2026-12-30). `install.sh` refuses to install the glasses
+part with another version. npm 12 skips install scripts, so install with `--allow-scripts=node-pty`.
 **Check:** `check_even_flags`. Skipped when Even is not installed. If `even-terminal.service` is
 enabled but `even-terminal` is not on afield's PATH, it fails: the unit is then crash-looping (rerun
 `install.sh`, or `install.sh --without-even`).
@@ -450,23 +449,33 @@ the unit is enabled but the binary is not found.
 
 ### EVEN-3
 
-**Assumption:** a running Even server writes `~/.even-terminal/instances/<…>.json` with `pid`,
-`port` and `startedAt`. `even_instance()` turns these into an identity; when it changes (Even
-restarted), sessions are reopened, because every wrapper exits with its server.
-**If it breaks:** after an Even restart, sessions aren't reopened on the glasses, or Even counts as
-down.
+**Assumption:** a running Even server writes `~/.even-terminal/services/<…>.json` with `pid`, `url`
+(on 127.0.0.1, with the port), `startedAt` and `providers`, once wrappers can attach. `even_instance()`
+turns these into an identity; when it changes (Even restarted), sessions are reopened, because every
+wrapper exits with its server.
+**If it breaks:** Even counts as down, and sessions start without the glasses.
 **Check:** `check_even_instance`. Skipped when nothing listens on 3456.
 
 ### EVEN-4
 
 **Assumption:** Even reads `EVEN_HOST_MODE` and `EVEN_HOST_INTERFACE` before its config file, so the
 unit can keep it on 127.0.0.1 (`interface`, `lo`) while `afield even-proxy` takes the address the
-glasses use (from `network` in `~/.even-terminal/config.json`: tailscale, lan or interface). Its
-one unauthenticated, loopback-trusted route is `/api/claude-sync/hook`, which the proxy never passes
-on (nor any WebSocket upgrade: Even trusts wrapper connections from 127.0.0.1).
+glasses use (from `network` in `~/.even-terminal/config.json`: tailscale, lan or interface). Every
+`/api` route checks Even's token. `/api/providers/<agent>/terminal` gives out the address and token of
+the channel that types into terminals; the proxy never passes it on.
 **If it breaks:** Even listens on the glasses' address itself and the proxy cannot start (the
-glasses then list every session again), or a renamed trusted route could be reached through the proxy.
+glasses then list every session again), or a renamed attach route could be reached through the proxy.
 **Check:** `check_even_host_env` (searches the package's source). Pauses nothing.
+
+### EVEN-6
+
+**Assumption:** for Claude's hooks, Even's wrapper registers `node <argv[1]> _claude-hook`, with the
+address and token in `EVEN_TERMINAL_CLAUDE_HOOK` and `EVEN_TERMINAL_CLAUDE_TOKEN`, and reads the
+transcript when `Stop` arrives. `lib/even_wrapper.mjs` is that `argv[1]`: it answers the hooks itself
+and passes `Stop` on only once Claude Code has saved `last_assistant_message`, which it does after the
+Stop hook ends (measured on Claude Code 2.1.358: without this, 10 of 12 replies were missing or late).
+**If it breaks:** hook errors in the terminal, or replies missing on the glasses.
+**Check:** `check_even_hook` (searches Even's program).
 
 ### EVEN-5
 

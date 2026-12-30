@@ -14,7 +14,7 @@ at once and surviving restarts and reboots:
 Each session is one interactive process:
 
 ```
-even-terminal claude --resume <uuid> --remote-control
+node lib/even_wrapper.mjs claude --resume <uuid> --remote-control   # even-terminal claude …
 ```
 
 It runs in a tmux window tagged `@afield_uuid=<uuid>` on the private tmux server
@@ -116,7 +116,7 @@ and the supervisor's rules are the same; the service manager and what it measure
 | Out-of-memory kills | counted from the slice | not counted |
 | Claude login for the phone API | `~/.claude/.credentials.json` | the `Claude Code-credentials` Keychain item |
 | Retire notes | transient unit `afield-remember-*` | a detached process, logged in `remember.log` |
-| Glasses (Even Terminal) | optional, 0.10.x | not supported; `install.sh --with-even` is refused |
+| Glasses (Even Terminal) | optional, 0.20.x | not supported; `install.sh --with-even` is refused |
 | Platform-only contracts | SYSD-1, PROC-1 | LAUNCHD-1, PROC-2 |
 
 `afield doctor` prints `n/a` for a contract that belongs to the other platform and does not run
@@ -132,7 +132,7 @@ it (see [CONTRACTS.md](../CONTRACTS.md#platforms)). The agents are written by
 | `~/.local/state/afield/adopt-since` | glasses sessions created before this time are never adopted |
 | `~/.claude/sessions/*.json` | Claude Code's own live-process records (pid, status, bridgeSessionId) |
 | `~/.claude/projects/<cwd>/<uuid>.jsonl` | transcripts; the last `bridge-session` line picks the phone link |
-| `~/.even-terminal/instances/*.json` | identity of the running Even server (pid:startedAt) |
+| `~/.even-terminal/services/*.json` | identity of the running Even server (pid:startedAt) |
 
 ## What the supervisor does each tick
 
@@ -220,7 +220,7 @@ A broken contract is the playbook in CONTRACTS.md, step by step.
 
 ## Verified behaviour
 
-Tested on CLI 2.1.319 and even-terminal 0.10.5. Each of these broke the setup once; the contract
+Tested on CLI 2.1.319 and even-terminal 0.10.5 (0.20.2 since 30 Dec 2026). Each of these broke the setup once; the contract
 tests (CONTRACTS.md) now check the ones that can be checked:
 
 - Interactive `--resume --remote-control`, wrapped or not, keeps the session's existing link.

@@ -60,7 +60,7 @@ access, and it never spreads your data or secrets to another device.
 
 Needs Linux with systemd user services (or, experimentally, a Mac: see [macOS](#macos)), tmux,
 Python 3.10+, and Claude Code signed in with a plan that includes Remote Control. Even Terminal
-0.10.x is needed only for the glasses, which work on Linux only.
+0.20.x is needed only for the glasses, which work on Linux only.
 
 ```sh
 git clone https://github.com/chanyaoying/afield.git ~/Projects/afield

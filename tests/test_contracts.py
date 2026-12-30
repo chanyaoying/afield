@@ -203,23 +203,39 @@ class StaticChecks(unittest.TestCase):
                 self.assertEqual(c.blocking([r]), [])  # sessions still run, just without the glasses
 
     def test_an_unsupported_even_version_is_named_with_the_rollback(self):
-        # 2026-12-02: Even Terminal 0.20.1 dropped --claude-allowed-tools and the claude-sync wrapper.
+        # 0.20 took over from 0.10 on 2026-12-30: no --claude-allowed-tools, another way to attach.
         old_help = "Usage: even-terminal [options]\n  --port <n>\n  --log-file <f>\n  --log-level <l>\n" \
-                   "  --claude-allowed-tools <t>\n  even-terminal claude [args]"
-        new_help = "Usage: even-terminal [options] [command]\n  start [options]\n  claude [options] [args...]"
+                   "  even-terminal claude [args]"
+        new_help = "Usage: even-terminal [options] [command]\n  claude [options] [args...]\n" \
+                   "  -p, --port <n>\n  --log-file [file]\n  --log-level <l>"
         real = c.versions
         try:
-            for help_text, version, status, hint in ((old_help, "0.10.5", c.OK, False),
-                                                      (new_help, "0.20.1", c.FAIL, True),
-                                                      (new_help, "0.10.9", c.FAIL, False)):
+            for help_text, version, status, hint in ((new_help, "0.20.2", c.OK, False),
+                                                      (old_help, "0.10.5", c.FAIL, True),
+                                                      (new_help, "0.30.0", c.FAIL, True),
+                                                      (new_help.replace("--log-level", ""), "0.20.9", c.FAIL, False)):
                 c.versions = lambda rc, claude=None, v=version: {"claude": "x", "even-terminal": v}
                 ctx = c.Ctx(rc)
                 ctx.even = fake_program({"--help": help_text})
                 r = c.check_even_flags(ctx)
                 self.assertEqual(r["status"], status, version)
-                self.assertEqual(any("not supported yet" in d and "@0.10.5" in d for d in r["detail"]), hint, version)
+                self.assertEqual(any("not supported" in d and "@0.20.2" in d for d in r["detail"]), hint, version)
         finally:
             c.versions = real
+
+    def test_a_terminal_part_npm_did_not_build_is_noticed(self):
+        # 2026-12-30: npm 12 skipped node-pty's install script; every wrapper then exits at once.
+        pkg = tempfile.mkdtemp()
+        self.assertFalse(c.even_pty(pkg))
+        os.makedirs(os.path.join(pkg, "node_modules/node-pty/build/Release"))
+        open(os.path.join(pkg, "node_modules/node-pty/build/Release/pty.node"), "w").close()
+        self.assertTrue(c.even_pty(pkg))
+
+    def test_a_changed_hook_command_fails(self):
+        for text, status in ((" ".join(c.EVEN_HOOK_NAMES), c.OK), ("_claude-hook2 EVEN_TERMINAL_CLAUDE_HOOK", c.FAIL)):
+            ctx = c.Ctx(rc)
+            ctx.even = fake_program({}, extra_bytes=text.encode())
+            self.assertEqual(c.check_even_hook(ctx)["status"], status)
 
     def test_screen_text(self):
         good = self.ctx(extra=" ".join(c.SCREEN_TEXT).encode())
@@ -698,23 +714,23 @@ class EvenGlassesChecks(unittest.TestCase):
     def test_host_env_and_hook_route_found(self):
         ctx = c.Ctx(rc)
         ctx.even = self.package("process.env.EVEN_HOST_MODE; process.env.EVEN_HOST_INTERFACE; "
-                                'app.post("/api/claude-sync/hook")')
+                                'router.route("/providers/:provider/terminal")')
         with Patched(even_network=lambda: {"mode": "tailscale"}):
             self.assertEqual(c.check_even_host_env(ctx)["status"], c.OK)
 
     def test_a_moved_hook_route_fails(self):
-        # The proxy blocks the loopback-trusted route by name; a rename must not slip through.
+        # The proxy blocks the route that opens a wrapper's channel by name; a rename must not slip through.
         ctx = c.Ctx(rc)
-        ctx.even = self.package('process.env.EVEN_HOST_MODE; process.env.EVEN_HOST_INTERFACE; app.post("/api/hook")')
+        ctx.even = self.package('process.env.EVEN_HOST_MODE; process.env.EVEN_HOST_INTERFACE; router.route("/attach")')
         with Patched(even_network=lambda: {"mode": "tailscale"}):
             r = c.check_even_host_env(ctx)
         self.assertEqual(r["status"], c.FAIL)
-        self.assertIn("/api/claude-sync/hook", r["detail"][0])
+        self.assertIn("/providers/:provider/terminal", r["detail"][0])
         self.assertEqual(c.blocking([r]), [])  # the glasses list everything again; nothing else stops
 
     def test_an_unsupported_network_mode_fails(self):
         ctx = c.Ctx(rc)
-        ctx.even = self.package("EVEN_HOST_MODE EVEN_HOST_INTERFACE /api/claude-sync/hook")
+        ctx.even = self.package("EVEN_HOST_MODE EVEN_HOST_INTERFACE /providers/:provider/terminal")
         with Patched(even_network=lambda: {"mode": "expose", "provider": "ngrok"}):
             self.assertEqual(c.check_even_host_env(ctx)["status"], c.FAIL)
 
@@ -738,8 +754,8 @@ class EvenGlassesChecks(unittest.TestCase):
         self.addCleanup(server.shutdown)
         home = tempfile.mkdtemp()
         os.makedirs(os.path.join(home, ".even-terminal"))
-        with open(os.path.join(home, ".even-terminal", "config.json"), "w") as fh:
-            json.dump({"token": "t"}, fh)
+        with open(os.path.join(home, ".even-terminal", "token"), "w") as fh:
+            fh.write("t\n")
         return Patched(EVEN_PORT=server.server_address[1], HOME=home, even_up=lambda: True)
 
     def test_session_list_shape(self):
