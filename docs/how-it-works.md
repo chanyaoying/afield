@@ -170,6 +170,9 @@ Tested on CLI 2.1.319 and even-terminal 0.10.5. Each of these broke the setup on
 tests (CONTRACTS.md) now check the ones that can be checked:
 
 - Interactive `--resume --remote-control`, wrapped or not, keeps the session's existing link.
+- `/clear` goes on under a new session id in the same process and keeps the phone link, so the old and
+  the new conversation have the same one. Only one can use it: afield keeps the running one, or else the
+  one with the newest message.
 - The server runs with `--no-create-session-in-dir`, because a server-owned session gets
   reattached on restart, and that reattach rewrote the transcript from `ccr-tip.json`.
 - `--continue` forces single-session mode and auto-sends a prompt. Never use it.
