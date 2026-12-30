@@ -178,49 +178,46 @@
   "EVEN-1": {
    "flags": [
     "allow-cors",
-    "claude-allowed-tools",
-    "claude-use-system-cli",
+    "cloud",
     "config",
+    "cors-origin",
     "cwd",
     "expose",
     "help",
-    "if",
+    "host",
     "interface",
     "lan",
+    "log-dir",
     "log-file",
     "log-level",
     "name",
+    "no-cloud",
     "port",
     "provider",
-    "reset",
-    "resume",
     "tailscale",
     "token",
-    "use-original-claude",
     "verbose",
     "version"
    ]
   },
   "EVEN-2": {
    "files": [
-    "bin/cli.js",
-    "src/claude-sync/wrapper.mjs"
+    "dist/main.js"
    ]
   },
   "EVEN-3": {
    "keys": [
-    "codexAppServerPort",
     "cwd",
     "pid",
-    "platform",
-    "port",
+    "providers",
     "startedAt",
-    "token"
+    "token",
+    "url"
    ]
   },
   "EVEN-4": {
    "found": [
-    "/api/claude-sync/hook",
+    "/providers/:provider/terminal",
     "EVEN_HOST_INTERFACE",
     "EVEN_HOST_MODE"
    ]
@@ -233,6 +230,15 @@
     "status",
     "timestamp",
     "title"
+   ]
+  },
+  "EVEN-6": {
+   "found": [
+    "EVEN_TERMINAL_CLAUDE_HOOK",
+    "EVEN_TERMINAL_CLAUDE_TOKEN",
+    "_claude-hook",
+    "last_assistant_message",
+    "process.argv[1]"
    ]
   },
   "MEM-1": {
@@ -319,8 +325,8 @@
   }
  },
  "versions": {
-  "claude": "2.1.353",
-  "even-terminal": "0.10.5",
+  "claude": "2.1.358",
+  "even-terminal": "0.20.2",
   "tmux": "3.6"
  }
 }
