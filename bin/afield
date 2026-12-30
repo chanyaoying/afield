@@ -417,6 +417,35 @@ def revive_entry(old, uuid, cwd, link, title):
                 **({"link": link} if link else {}), absent=0, attempts=0)
 
 
+def link_key(link):
+    """The same phone chat is written session_X by the app and cse_X in transcripts."""
+    return (link or "").split("_", 1)[-1]
+
+
+def link_holder(registry, entry):
+    """Another open session with this one's phone link, or None. `/clear` makes one: the chat goes on
+    under a new id and takes the link along."""
+    key = link_key(entry.get("link"))
+    return next((e for u, e in registry.items() if key and u != entry["uuid"] and e.get("state") == "open"
+                 and link_key(e.get("link")) == key), None)
+
+
+def shared_link_losers(registry, live, last_message_at):
+    """[(uuid to close, uuid that keeps the link)]. A link can hold one session; two take it from each
+    other for ever. The running one keeps it; if none or several run, the one with the newest message."""
+    groups = {}
+    for uuid, entry in registry.items():
+        if entry.get("state") == "open" and entry.get("link"):
+            groups.setdefault(link_key(entry["link"]), []).append(uuid)
+    out = []
+    for uuids in groups.values():
+        if len(uuids) > 1:
+            running = [u for u in uuids if u in live]
+            keeper = running[0] if len(running) == 1 else max(running or uuids, key=lambda u: last_message_at(registry[u]))
+            out += [(u, keeper) for u in uuids if u != keeper]
+    return out
+
+
 def should_convert(proc, now_ms, min_idle_ms, handover=False):
     """handover: you ran `afield adopt` for this session in another terminal."""
     movable = proc["host"] in ("server", "daemon") or (proc["host"] == "external" and handover)
@@ -1861,6 +1890,31 @@ def transcript_mtime(cwd, uuid):
         return 0
 
 
+def last_message_at(entry, chunk=4 << 20):
+    """When the last message of a session was written ("" if unknown). Not the file's time: a relaunch
+    alone adds link and status lines. Reads from the end, because transcripts reach hundreds of MB."""
+    try:
+        with open(transcript_path(entry["cwd"], entry["uuid"]), "rb") as fh:
+            end, rest = fh.seek(0, os.SEEK_END), b""
+            while end > 0:
+                start = max(0, end - chunk)
+                fh.seek(start)
+                lines = (fh.read(end - start) + rest).split(b"\n")
+                rest = lines.pop(0) if start else b""  # it began before this chunk
+                for line in reversed(lines):
+                    if b'"type":"user"' in line or b'"type":"assistant"' in line:  # contract: TRANS-4
+                        try:
+                            record = json.loads(line)
+                        except ValueError:
+                            continue
+                        if record.get("type") in ("user", "assistant") and record.get("timestamp"):
+                            return str(record["timestamp"])
+                end = start
+    except (OSError, KeyError):
+        pass
+    return ""
+
+
 def adopt_since():
     """Glasses sessions created before adoption was switched on stay as they are."""
     path = f"{STATE_DIR}/adopt-since"
@@ -2805,6 +2859,22 @@ def retire_from_app(registry, panes, uuid, why):
             close_window(window_id, why)
 
 
+def settle_shared_links(registry, procs, panes):
+    """After `/clear`, stop keeping the old conversation: its phone link went to the new one."""
+    running = {p["uuid"]: p for p in procs}
+    for uuid, keeper in shared_link_losers(registry, set(running), last_message_at):
+        proc = running.get(uuid)
+        if proc and (proc["host"] != "tmux" or proc["status"] != "idle"):
+            continue  # never cut off a reply; it is settled once idle
+        entry = registry[uuid]
+        log(f"{window_name(entry)} ({uuid[:8]}) shares its phone link with {keeper[:8]}, which goes on "
+            f"with it (/clear does this); closing {uuid[:8]}. Its transcript stays")
+        entry["state"] = "closed"
+        for window_id, u, _d, _p, _n in panes:
+            if u == uuid:
+                close_window(window_id, "its phone link belongs to a newer chat")
+
+
 def tick(state):
     if not tmux_ready():
         log("tmux server is not running; waiting")
@@ -2815,6 +2885,7 @@ def tick(state):
     procs = live_processes(pane_map(panes))
     registry = load()
     record_live(registry, procs, invs)
+    settle_shared_links(registry, procs, panes)
     apply_titles(registry, state.pop("titles", {}), time.time())
     statuses = state.pop("statuses", None)  # fetched by prefetch() every ARCHIVE_CHECK_SECONDS
     paused = contracts_paused()
@@ -3351,6 +3422,12 @@ def reopen_entry(registry, entry):
     if entry["uuid"] in live:
         save(registry)
         return f"{window_name(entry)} is already running."
+    holder = link_holder(registry, entry)
+    if holder:
+        save(registry)
+        return (f"Not reopened: {entry['uuid'][:8]} has the same phone link as {window_name(holder)} "
+                f"({holder['uuid'][:8]}), which is open, and only one of them can use it. Close that one first "
+                "(type /exit in it), or read the old one with: claude --resume " + entry["uuid"] + " --fork-session")
     stale_job(entry["uuid"])
     entry.update(attempts=0)
     ok = tmux_ready() and launch(entry, even_up(), invocations())
@@ -3620,12 +3697,15 @@ def cmd_retire(key=None, note_file=None):
             entry = registry[uuid]
         else:
             entry = find(registry, key)
-        archived = RETIRE_ARCHIVES and bool(entry.get("link")) and archive_link(entry["link"])
+        holder = link_holder(registry, entry)  # archiving would then archive the chat that is still open
+        archived = RETIRE_ARCHIVES and not holder and bool(entry.get("link")) and archive_link(entry["link"])
         name, uuid = window_name(entry), entry["uuid"]
         registry[uuid] = dict(uuid=uuid, state="forgotten", cwd=entry.get("cwd"))
         save(registry)
         windows = [w for w, u, _d, _p, _n in tmux_panes() if u == uuid]
-    if not RETIRE_ARCHIVES:
+    if holder:
+        phone = f"left on the phone, where {window_name(holder)} ({holder['uuid'][:8]}) uses the same chat"
+    elif not RETIRE_ARCHIVES:
         phone = "archive it in the app yourself (or: afield config set retire_archives true)"
     else:
         phone = "archived on the phone" if archived else "could NOT archive on the phone (do it in the app)"

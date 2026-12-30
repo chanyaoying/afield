@@ -153,6 +153,85 @@ class EvenInstance(unittest.TestCase):
             self.assertEqual(rc.even_instance(), f"{os.getpid()}:7")
 
 
+class SharedLink(unittest.TestCase):
+    """2026-12-30: /clear left two open sessions with one phone link; they relaunched each other for ever."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        patcher = mock.patch.object(rc, "PROJECTS_DIR", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.old = self.chat("old", "2026-12-17T18:00:00Z")
+        self.new = self.chat("new", "2026-12-30T05:37:00Z")
+        self.reg = {"old": self.old, "new": self.new, "other": self.chat("other", "2026-12-30T06:00:00Z", "session_B")}
+
+    def chat(self, uuid, at, link="session_A"):
+        path = rc.transcript_path("/w", uuid)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(json.dumps({"type": "user", "timestamp": at}, separators=(",", ":")) + "\n")
+            fh.write('{"type":"system","timestamp":"2027-01-01T00:00:00Z"}\n' * 50)  # added by every relaunch
+        return entry(uuid=uuid, cwd="/w", link=link, name=uuid, state="open")
+
+    def settle(self, procs=(), panes=()):
+        closed = []
+        with mock.patch.object(rc, "close_window", lambda w, why: closed.append(w)), mock.patch.object(rc, "log"):
+            rc.settle_shared_links(self.reg, list(procs), list(panes))
+        return {u: e["state"] for u, e in self.reg.items()}, closed
+
+    def proc(self, uuid, status="idle", host="tmux"):
+        return dict(uuid=uuid, host=host, status=status)
+
+    def test_after_clear_the_running_chat_keeps_the_link(self):
+        self.assertEqual(self.settle([self.proc("old")])[0], dict(old="open", new="closed", other="open"))
+
+    def test_after_a_restart_the_newest_message_decides(self):
+        os.utime(rc.transcript_path("/w", "old"))  # the file's own time says nothing
+        self.assertEqual(self.settle()[0], dict(old="closed", new="open", other="open"))
+
+    def test_two_running_ones_are_settled_and_the_window_closes(self):
+        states, closed = self.settle([self.proc("old"), self.proc("new")], [("@1", "old", False, 1, ""), ("@2", "new", False, 2, "")])
+        self.assertEqual((states["old"], closed), ("closed", ["@1"]))
+
+    def test_a_reply_is_never_cut_off(self):
+        states, closed = self.settle([self.proc("old", "busy"), self.proc("new")], [("@1", "old", False, 1, "")])
+        self.assertEqual((states["old"], closed), ("open", []))
+
+    def test_both_spellings_of_a_link_are_the_same(self):
+        self.old["link"] = "cse_A"
+        self.assertEqual(rc.link_holder(self.reg, self.old), self.new)
+        self.assertIsNone(rc.link_holder(self.reg, self.reg["other"]))
+        self.assertIsNone(rc.link_holder(self.reg, entry(uuid="x", link=None)))
+
+    def test_the_last_message_is_found_across_chunks(self):
+        for chunk in (7, 64, 1000):
+            self.assertEqual(rc.last_message_at(self.old, chunk), "2026-12-17T18:00:00Z", chunk)
+        self.assertEqual(rc.last_message_at(dict(uuid="none", cwd="/w")), "")
+
+    def test_reopening_the_old_one_is_refused_while_the_new_one_is_open(self):
+        self.old["state"] = "closed"
+        with mock.patch.object(rc, "tmux_panes", return_value=[]), mock.patch.object(rc, "live_processes", return_value=[]), \
+                mock.patch.object(rc, "save"), mock.patch.object(rc, "stale_job"), mock.patch.object(rc, "tmux_ready", return_value=True), \
+                mock.patch.object(rc, "invocations", return_value={}), mock.patch.object(rc, "even_up", return_value=False), \
+                mock.patch.object(rc, "launch", return_value=True) as launch:
+            self.assertIn("same phone link", rc.reopen_entry(self.reg, self.old))
+            launch.assert_not_called()
+            self.new["state"] = "closed"
+            self.assertEqual(rc.reopen_entry(self.reg, self.old), "Reopened.")
+
+    def test_retiring_the_old_one_leaves_the_phone_chat_alone(self):
+        for holder_state, archived in (("open", 0), ("closed", 1)):
+            reg = {"old": dict(self.old, state="closed"), "new": dict(self.new, state=holder_state)}
+            with mock.patch.object(rc, "Locked"), mock.patch.object(rc, "load", return_value=reg), mock.patch.object(rc, "save"), \
+                    mock.patch.object(rc, "RETIRE_ARCHIVES", True), mock.patch.object(rc, "tmux_panes", return_value=[]), \
+                    mock.patch.object(rc, "remember", return_value=None), mock.patch.object(rc, "remember_status"), \
+                    mock.patch.object(rc, "start_remember"), mock.patch("builtins.print"), \
+                    mock.patch.object(rc, "archive_link", return_value=True) as archive:
+                rc.cmd_retire("old")
+            self.assertEqual(archive.call_count, archived, holder_state)
+            self.assertEqual(reg["old"]["state"], "forgotten")
+
+
 class LinkRecord(unittest.TestCase):
     def test_phone_link_becomes_bridge_session_record(self):
         self.assertEqual(

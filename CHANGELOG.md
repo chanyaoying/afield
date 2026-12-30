@@ -43,7 +43,10 @@ All notable changes. Versions follow [semantic versioning](https://semver.org) f
   `claude auth status` gave no end date or did not answer, and did not say when `~/.local/bin` is
   missing from PATH.
 - Fixed: on macOS, the advised `launchctl kickstart -k` did not apply changed service settings.
-
+- Fixed: after `/clear` in a chat, afield kept the old conversation open next to the new one. Both have
+  the same phone link, so after a restart they took it from each other every few seconds. afield now
+  closes the old one (its transcript stays), refuses to reopen it while the new one is open, and
+  retiring it no longer archives the new one on the phone.
 - Fixed: `afield doctor` reported a change when a chat had other API fields than the last one it looked
   at (API-2). It now checks only the fields afield reads.
 
